@@ -296,6 +296,7 @@ public class AnalyzerErrorConstants {
             public static final String DATASOURCE_METADATA_CONNECTION_FAILED = "Metadata cannot be imported, datasource connection refused or timed out";
             public static final String INVALID_METADATA_PROFILE_NAME_EXCPTN = "Invalid MetadataProfile Name";
             public static final String INVALID_METADATA_PROFILE_NAME_MSG = "MetadataProfile - %s either does not exist or is not valid";
+            public static final String DATASOURCE_METADATA_INVALID_INPUT_MSG = "Invalid or malformed input data for datasource metadata";
         }
 
         public static final class ListMetricProfileAPI {

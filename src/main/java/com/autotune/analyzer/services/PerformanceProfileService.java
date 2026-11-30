@@ -97,10 +97,21 @@ public class PerformanceProfileService extends HttpServlet {
                     sendSuccessResponse(response, String.format(KruizeConstants.APIMessages.PERFORMANCE_PROFILE_CREATE_SUCCESS,
                             performanceProfile.getName()), HttpServletResponse.SC_CREATED);
                 } else {
-                    sendErrorResponse(response, null, HttpServletResponse.SC_BAD_REQUEST, addedToDB.getMessage());
+                    LOGGER.error("Failed to add performance profile to DB: {}", Utils.sanitizeForLog(addedToDB.getMessage()));
+                    sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                            AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
                 }
-            } else
-                sendErrorResponse(response, null, validationOutputData.getErrorCode(), validationOutputData.getMessage());
+            } else {
+                int errorCode = null != validationOutputData.getErrorCode()
+                        ? validationOutputData.getErrorCode() : HttpServletResponse.SC_BAD_REQUEST;
+                if (errorCode >= HttpServletResponse.SC_INTERNAL_SERVER_ERROR) {
+                    LOGGER.error("Validation error while creating performance profile: {}",
+                            Utils.sanitizeForLog(validationOutputData.getMessage()));
+                    sendErrorResponse(response, null, errorCode, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
+                } else {
+                    sendErrorResponse(response, null, errorCode, validationOutputData.getMessage());
+                }
+            }
         } catch (Exception e) {
             // unexpected errors are server errors, the details are logged but not disclosed to the client
             LOGGER.error("Unexpected error while creating performance profile: {}", Utils.sanitizeForLog(e.getMessage()));
@@ -191,11 +202,20 @@ public class PerformanceProfileService extends HttpServlet {
                     sendSuccessResponse(response, String.format(KruizeConstants.APIMessages.PERFORMANCE_PROFILE_UPDATE_SUCCESS,
                             profileName, incomingPerfProfile.getProfile_version()), HttpServletResponse.SC_OK);
                 } else {
-                    sendErrorResponse(response, null, HttpServletResponse.SC_BAD_REQUEST, updatedInDB.getMessage());
+                    LOGGER.error("Failed to update performance profile in DB: {}", Utils.sanitizeForLog(updatedInDB.getMessage()));
+                    sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                            AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
                 }
             } else {
-                LOGGER.debug(validationOutputData.getMessage());
-                sendErrorResponse(response, null, validationOutputData.getErrorCode(), validationOutputData.getMessage());
+                int errorCode = null != validationOutputData.getErrorCode()
+                        ? validationOutputData.getErrorCode() : HttpServletResponse.SC_BAD_REQUEST;
+                if (errorCode >= HttpServletResponse.SC_INTERNAL_SERVER_ERROR) {
+                    LOGGER.error("Validation error while updating performance profile: {}",
+                            Utils.sanitizeForLog(validationOutputData.getMessage()));
+                    sendErrorResponse(response, null, errorCode, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
+                } else {
+                    sendErrorResponse(response, null, errorCode, validationOutputData.getMessage());
+                }
             }
         } catch (Exception e) {
             // unexpected errors are server errors, the details are logged but not disclosed to the client

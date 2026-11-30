@@ -249,8 +249,9 @@ public class CreateExperiment extends HttpServlet {
             LOGGER.error(Utils.sanitizeForLog(e.toString()));
             if (null == errorMsg) errorMsg = e.getMessage();
         }
-        // check for the input request data to debug issues, if any
-        LOGGER.debug(inputRequestPayload);
+        if (null != inputRequestPayload) {
+            LOGGER.debug(Utils.sanitizeForLog(inputRequestPayload));
+        }
         response.sendError(httpStatusCode, errorMsg);
     }
 }

@@ -105,7 +105,9 @@ public class MetadataProfileService extends HttpServlet{
             } else
                 sendErrorResponse(response, null, validationOutputData.getErrorCode(), validationOutputData.getMessage());
         } catch (Exception e) {
-            sendErrorResponse(response, e, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, KruizeConstants.MetadataProfileConstants.METADATA_PROFILE_VALIDATION_FAILURE + e.getMessage());
+            LOGGER.error("Unexpected error while creating metadata profile: {}", Utils.sanitizeForLog(e.getMessage()));
+            sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                    AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
         }
     }
 
@@ -178,9 +180,10 @@ public class MetadataProfileService extends HttpServlet{
                         response.getWriter().close();
                     }
                 } catch (Exception e) {
-                    LOGGER.error(AnalyzerErrorConstants.APIErrors.ListMetadataProfileAPI.LOAD_METADATA_PROFILE_ERROR, e.getMessage());
-                    e.printStackTrace();
-                    sendErrorResponse(response, e, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+                    LOGGER.error(AnalyzerErrorConstants.APIErrors.ListMetadataProfileAPI.LOAD_METADATA_PROFILE_ERROR,
+                            Utils.sanitizeForLog(e.getMessage()));
+                    sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                            AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
                 }
             } else {
                 sendErrorResponse(
@@ -191,8 +194,10 @@ public class MetadataProfileService extends HttpServlet{
                 );
             }
         } catch (Exception e) {
-            LOGGER.error(AnalyzerErrorConstants.APIErrors.ListMetadataProfileAPI.LOAD_METADATA_PROFILE_ERROR, e.getMessage());
-            sendErrorResponse(response, e, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+            LOGGER.error(AnalyzerErrorConstants.APIErrors.ListMetadataProfileAPI.LOAD_METADATA_PROFILE_ERROR,
+                    Utils.sanitizeForLog(e.getMessage()));
+            sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                    AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
         }
     }
 
@@ -291,9 +296,10 @@ public class MetadataProfileService extends HttpServlet{
                         }
                     }
                 } catch (Exception e) {
-                    LOGGER.error(AnalyzerErrorConstants.APIErrors.UpdateMetadataProfileAPI.UPDATE_METADATA_PROFILE_ERROR, e.getMessage());
-                    e.printStackTrace();
-                    sendErrorResponseMessage(response, e, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+                    LOGGER.error(AnalyzerErrorConstants.APIErrors.UpdateMetadataProfileAPI.UPDATE_METADATA_PROFILE_ERROR,
+                            Utils.sanitizeForLog(e.getMessage()));
+                    sendErrorResponseMessage(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                            AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
                 }
             } else {
                 sendErrorResponseMessage(
@@ -304,8 +310,10 @@ public class MetadataProfileService extends HttpServlet{
                 );
             }
         } catch (Exception e) {
-            LOGGER.error(AnalyzerErrorConstants.APIErrors.UpdateMetadataProfileAPI.UPDATE_METADATA_PROFILE_ERROR, e.getMessage());
-            sendErrorResponseMessage(response, e, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+            LOGGER.error(AnalyzerErrorConstants.APIErrors.UpdateMetadataProfileAPI.UPDATE_METADATA_PROFILE_ERROR,
+                    Utils.sanitizeForLog(e.getMessage()));
+            sendErrorResponseMessage(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                    AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
         } finally {
             if (null != timerUpdateMetadataProfile) {
                 MetricsConfig.timerUpdateMetadataProfile = MetricsConfig.timerBUpdateMetadataProfile.tag("status", statusValue).register(MetricsConfig.meterRegistry());
@@ -458,11 +466,15 @@ public class MetadataProfileService extends HttpServlet{
      * @throws IllegalStateException  if the delete from the database fails
      */
     private void deleteMetadataProfile(String metadataProfileName) {
+        MetadataProfileCollection collection = MetadataProfileCollection.getInstance();
+        MetadataProfile observed = collection.getMetadataProfileCollection().get(metadataProfileName);
         // delete the metadata profile from DB
         ValidationOutputData deletedMetadataProfileFromDB = new ExperimentDAOImpl().deleteKruizeLMMetadataProfileEntryByName(metadataProfileName);
         if (deletedMetadataProfileFromDB.isSuccess()) {
-            // remove in-memory metadata profile
-            MetadataProfileCollection.getInstance().getMetadataProfileCollection().remove(metadataProfileName);
+            // remove in-memory metadata profile only if it is still the instance the delete observed
+            if (null != observed) {
+                collection.getMetadataProfileCollection().remove(metadataProfileName, observed);
+            }
             LOGGER.debug(KruizeConstants.MetadataProfileAPIMessages.DELETE_METADATA_PROFILE_FROM_DB_SUCCESS_MSG);
         } else if (null != deletedMetadataProfileFromDB.getErrorCode()
                 && HttpServletResponse.SC_NOT_FOUND == deletedMetadataProfileFromDB.getErrorCode()) {

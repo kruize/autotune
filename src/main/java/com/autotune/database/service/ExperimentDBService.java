@@ -547,6 +547,8 @@ public class ExperimentDBService {
                     throw new Exception("Experiment " + experimentName + " unable to load from DB.");
                 }
                 experimentInterface.addExperimentToLocalStorage(mainKruizeExperimentMap, kruizeExpList);
+            } else {
+                throw new Exception("Experiment " + experimentName + " exists in DB but conversion failed.");
             }
         }
     }
@@ -573,6 +575,8 @@ public class ExperimentDBService {
                     throw new Exception("Experiment " + experimentName + " unable to load from DB.");
                 }
                 experimentInterface.addExperimentToLocalStorage(mainKruizeExperimentMap, kruizeExpList);
+            } else {
+                throw new Exception("Experiment " + experimentName + " exists in DB but conversion failed.");
             }
         }
     }

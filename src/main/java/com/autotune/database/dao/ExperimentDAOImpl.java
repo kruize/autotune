@@ -858,8 +858,11 @@ public class ExperimentDAOImpl implements ExperimentDAO {
      */
     static boolean isUniqueViolation(Throwable throwable) {
         for (Throwable t = throwable; null != t; t = (t.getCause() == t ? null : t.getCause())) {
-            if (t instanceof ConstraintViolationException) {
-                return true;
+            if (t instanceof ConstraintViolationException cve) {
+                java.sql.SQLException sqlEx = cve.getSQLException();
+                if (null != sqlEx && "23505".equals(sqlEx.getSQLState())) {
+                    return true;
+                }
             }
             if (t instanceof java.sql.SQLException && "23505".equals(((java.sql.SQLException) t).getSQLState())) {
                 return true;

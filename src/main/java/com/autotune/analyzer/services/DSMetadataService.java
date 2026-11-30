@@ -286,7 +286,9 @@ public class DSMetadataService extends HttpServlet {
             if (null == errorMsg) errorMsg = e.getMessage();
         }
         // check for the input request data to debug issues, if any
-        LOGGER.debug(inputRequestPayload);
+        if (null != inputRequestPayload) {
+            LOGGER.debug(Utils.sanitizeForLog(inputRequestPayload));
+        }
         response.sendError(httpStatusCode, errorMsg);
     }
 
@@ -542,10 +544,10 @@ public class DSMetadataService extends HttpServlet {
 
             if (!dataSourceMetadataMap.isEmpty() && dataSourceMetadataMap.containsKey(dataSourceName)) {
                 try {
-                    // delete metadata from database, the in-memory cleanup below is done only after a successful delete
+                    // delete from database first; in-memory cleanup follows only on success
                     dataSourceManager.deleteMetadataFromDB(dataSourceName);
 
-                    //deletes in-memory metadata object fetched from the cluster of the specified datasource
+                    // DB delete succeeded — clean up in-memory state
                     dataSourceManager.deleteMetadataFromDataSource(datasource);
                     dataSourceMetadataMap.remove(dataSourceName);
                 } catch (DataSourceDoesNotExist e) {
@@ -585,7 +587,8 @@ public class DSMetadataService extends HttpServlet {
             // malformed or missing input is a client error
             LOGGER.error(KruizeConstants.DataSourceConstants.DataSourceMetadataInfoErrorMsgs.DELETE_METADATA_ERROR,
                     Utils.sanitizeForLog(e.getMessage()));
-            sendErrorResponse(inputData, response, null, HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
+            sendErrorResponse(inputData, response, null, HttpServletResponse.SC_BAD_REQUEST,
+                    AnalyzerErrorConstants.APIErrors.DSMetadataAPI.DATASOURCE_METADATA_INVALID_INPUT_MSG);
         } catch (Exception e) {
             // unexpected errors are server errors, the details are logged but not disclosed to the client
             LOGGER.error(KruizeConstants.DataSourceConstants.DataSourceMetadataInfoErrorMsgs.DELETE_METADATA_ERROR,

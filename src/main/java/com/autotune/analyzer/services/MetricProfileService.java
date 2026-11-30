@@ -405,11 +405,15 @@ public class MetricProfileService extends HttpServlet {
      * @throws IllegalStateException  if the delete from the database fails
      */
     private void deleteMetricProfile(String metricProfileName) {
+        MetricProfileCollection metricCollection = MetricProfileCollection.getInstance();
+        PerformanceProfile observed = metricCollection.getMetricProfileCollection().get(metricProfileName);
         // delete the metric profile from DB
         ValidationOutputData deletedMetricProfileFromDB = new ExperimentDAOImpl().deleteKruizeMetricProfileEntryByName(metricProfileName);
         if (deletedMetricProfileFromDB.isSuccess()) {
-            // remove in-memory metric profile
-            MetricProfileCollection.getInstance().getMetricProfileCollection().remove(metricProfileName);
+            // remove in-memory metric profile only if it is still the instance the delete observed
+            if (null != observed) {
+                metricCollection.getMetricProfileCollection().remove(metricProfileName, observed);
+            }
             LOGGER.debug(KruizeConstants.MetricProfileAPIMessages.DELETE_METRIC_PROFILE_FROM_DB_SUCCESS_MSG);
         } else if (null != deletedMetricProfileFromDB.getErrorCode()
                 && HttpServletResponse.SC_NOT_FOUND == deletedMetricProfileFromDB.getErrorCode()) {
