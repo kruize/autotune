@@ -117,6 +117,7 @@ class MetadataProfileValidationTest {
                 return queries;
             }
         }
+<<<<<<< HEAD
         // YAML: scope to this variable's block (from its "- name:" to the next one), then take its query line.
         int blockStart = text.indexOf("- name: " + variableName);
         if (blockStart < 0) {
@@ -136,6 +137,9 @@ class MetadataProfileValidationTest {
             query = query.substring(1, query.length() - 1);
         }
         return query;
+=======
+        throw new AssertionError("query_variable '" + variableName + "' not found in " + manifestPath);
+>>>>>>> c686a7eb (review comments incorporated)
     }
 
     // ---- Update-payload queries (valid for updateMetadata) ----
