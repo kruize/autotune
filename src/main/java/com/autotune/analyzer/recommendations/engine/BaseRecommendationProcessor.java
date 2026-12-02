@@ -233,8 +233,8 @@ public abstract class BaseRecommendationProcessor {
      * Per-resource AND logic: every constrained resource must match. A null set means the key was absent,
      * i.e. unconstrained, and always passes.
      * <p>
-     * The idle state is read from the model's own notifications (NOTICE_CPU_RECORDS_ARE_IDLE), where the engine
-     * adds it; it is not present in the term level notifications.
+     * The idle state is read from the model's own notifications (NOTICE_CPU_RECORDS_ARE_IDLE or
+     * NOTICE_CPU_RECORDS_ARE_ZERO), where the engine adds it; it is not present in the term level notifications.
      */
     protected boolean isRecommendationInScope(MappedRecommendationForModel rec, ResourceScopeSettings effectiveScopes) {
         EnumSet<RecommendationScope> cpuScopes = effectiveScopes.getParsedCpuScopes();
@@ -245,7 +245,8 @@ public abstract class BaseRecommendationProcessor {
         if (cpuAll && memAll) return true; // fast path, nothing to filter
 
         boolean isCpuIdle = null != rec.getNotificationHashMap()
-                && rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_IDLE);
+                && (rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_IDLE)
+                || rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_ZERO));
 
         RecommendationScope cpuState = RecommendationScope.OPTIMISED;
         RecommendationScope memState = RecommendationScope.OPTIMISED;
