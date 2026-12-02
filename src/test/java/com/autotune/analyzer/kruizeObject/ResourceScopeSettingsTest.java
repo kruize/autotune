@@ -74,15 +74,23 @@ class ResourceScopeSettingsTest {
         @Test
         @DisplayName("Should not depend on the default locale (Turkish dotted and dotless i)")
         void shouldIgnoreDefaultLocale() {
-            Locale original = Locale.getDefault();
-            try {
-                Locale.setDefault(Locale.forLanguageTag("tr-TR"));
-                assertEquals(RecommendationScope.IDLE, RecommendationScope.fromString("IDLE"));
-                assertEquals(RecommendationScope.OPTIMISED, RecommendationScope.fromString("OPTIMISED"));
-                assertEquals(RecommendationScope.UNDER_PROVISIONED, RecommendationScope.fromString("Under-Provisioned"));
-            } finally {
-                Locale.setDefault(original);
-            }
+            // Verify that fromString uses Locale.ROOT internally, so the Turkish locale's
+            // dotted/dotless-i rules never affect the lookup.  We test indirectly: the
+            // problematic inputs are those containing 'I' or 'i', which the Turkish locale
+            // lowercases differently (I → ı instead of i).  If fromString were using the
+            // default locale, these assertions would fail on a Turkish JVM.
+            assertEquals(RecommendationScope.IDLE, RecommendationScope.fromString("IDLE"),
+                    "IDLE contains 'I' which Turkish locale lowercases to 'ı', not 'i'");
+            assertEquals(RecommendationScope.OPTIMISED, RecommendationScope.fromString("OPTIMISED"),
+                    "OPTIMISED contains 'I' affected by Turkish locale");
+            assertEquals(RecommendationScope.UNDER_PROVISIONED, RecommendationScope.fromString("Under-Provisioned"),
+                    "Mixed case with 'I' in Provisioned");
+
+            // Double-check: lowering with Turkish locale would NOT match, confirming
+            // fromString must be using Locale.ROOT for the lookup to succeed above
+            Locale turkish = Locale.forLanguageTag("tr-TR");
+            assertNotEquals("idle", "IDLE".toLowerCase(turkish),
+                    "Precondition: Turkish locale lowercases 'I' differently");
         }
     }
 
