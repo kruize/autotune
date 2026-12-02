@@ -1,5 +1,5 @@
 """
-Copyright (c) 2024, 2024 Red Hat, IBM Corporation and others.
+Copyright (c) 2026 Red Hat, IBM Corporation and others.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -183,7 +183,9 @@ def experiment_count(payload):
             # The datasource is unreachable/erroring — an infra problem, not a filter-logic bug.
             pytest.skip(f"Datasource unavailable after {MAX_JOB_RETRIES} attempts: {summary.get('notifications')}")
         assert summary.get("status") != "FAILED", f"Bulk job FAILED: {summary}"
-        raise AssertionError(f"Bulk job did not reach a counted state in time (summary={summary})")
+        raise AssertionError(
+            f"Bulk job {job_id} did not reach a counted state within {JOB_POLL_TIMEOUT_SECONDS}s "
+            f"(last status={summary.get('status')}, summary={summary})")
 
 
 def _bulk_metadata(payload):
@@ -212,8 +214,12 @@ def _bulk_metadata(payload):
                 continue
             pytest.skip(f"Datasource unavailable after {MAX_JOB_RETRIES} attempts: {summary.get('notifications')}")
         assert summary.get("status") != "FAILED", f"Bulk metadata job FAILED: {summary}"
-        break
-    return metadata
+        # No datasources and no FAILED status (timeout, or COMPLETED with empty metadata, e.g. a
+        # datasource misconfiguration). Fail loudly rather than returning {} — otherwise every
+        # discovery helper returns [] and the semantic tests silently skip.
+        raise AssertionError(
+            f"Bulk metadata job {job_id} returned no datasources (last status={summary.get('status')}, "
+            f"metadata={metadata}, summary={summary})")
 
 
 # -------------------------------------------------------------------------------------------------
