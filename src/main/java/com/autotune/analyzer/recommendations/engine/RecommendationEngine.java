@@ -106,6 +106,10 @@ public class RecommendationEngine implements RecommendationEngineService {
         registerModel(performanceBasedRecommendationModel);
 
         RecommendationSettings recommendationSettings = kruizeObject.getRecommendation_settings();
+        if (null == recommendationSettings) {
+            recommendationSettings = new RecommendationSettings();
+            kruizeObject.setRecommendation_settings(recommendationSettings);
+        }
         List<String> models = new ArrayList<>() ;
         models.add(KruizeConstants.JSONKeys.PERFORMANCE);
         ModelSettings modelSettings = new ModelSettings();
@@ -116,7 +120,10 @@ public class RecommendationEngine implements RecommendationEngineService {
 
     /**
      * Registry of built-in models: model name (case-insensitive) -> factory creating the model.
-     * To add a new built-in model, add one entry here; loadCustomRecommendationModels needs no change.
+     * To make a new built-in model available for user-specified models, add one entry here;
+     * loadCustomRecommendationModels needs no change.
+     * Note: the default model sets (loadDefaultRecommendationModels and
+     * loadDefaultRecommendationModelForAutoAndRecreate) are intentionally fixed and do not read this registry.
      */
     private static final Map<String, Supplier<RecommendationModel>> BUILT_IN_MODELS = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
@@ -136,7 +143,7 @@ public class RecommendationEngine implements RecommendationEngineService {
                 registerModel(builtInModel.get());
             } else {
                 // Create Custom model
-                RecommendationTunables genericTunables = settings.get(model);
+                RecommendationTunables genericTunables = null != settings ? settings.get(model) : null;
                 registerModel(new GenericRecommendationModel(model, genericTunables));
             }
         }
@@ -166,7 +173,10 @@ public class RecommendationEngine implements RecommendationEngineService {
         List<String> userTerms = null != settings.getTermSettings() ? settings.getTermSettings().getTerms() : null;
         List<String> userModels = null != settings.getModelSettings() ? settings.getModelSettings().getModels() : null;
 
-        if (null == userModels && null != userTerms && userTerms.size() == 1) {
+        boolean noModels = null == userModels || userModels.isEmpty();
+        boolean noTerms = null == userTerms || userTerms.isEmpty();
+
+        if (noModels && null != userTerms && userTerms.size() == 1) {
             String pairedModel = TERM_TO_PAIRED_MODEL.get(userTerms.get(0));
             if (null != pairedModel) {
                 if (null == settings.getModelSettings()) {
@@ -174,7 +184,7 @@ public class RecommendationEngine implements RecommendationEngineService {
                 }
                 settings.getModelSettings().setModels(new ArrayList<>(List.of(pairedModel)));
             }
-        } else if (null == userTerms && null != userModels && userModels.size() == 1) {
+        } else if (noTerms && null != userModels && userModels.size() == 1) {
             for (Map.Entry<String, String> pair : TERM_TO_PAIRED_MODEL.entrySet()) {
                 if (pair.getValue().equalsIgnoreCase(userModels.get(0))) {
                     if (null == settings.getTermSettings()) {
