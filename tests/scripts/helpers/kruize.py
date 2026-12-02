@@ -65,8 +65,13 @@ def form_kruize_url(cluster_type, SERVER_IP=None):
         ip = subprocess.run(
             ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.host}"'],
             shell=True,
-            stdout=subprocess.PIPE)
-        SERVER_IP = ip.stdout.decode('utf-8').strip('\n')
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE)
+        SERVER_IP = ip.stdout.decode('utf-8').strip()
+        if ip.returncode != 0 or not SERVER_IP:
+            raise RuntimeError(
+                "Unable to determine the Kruize route host: route 'kruize' not found in namespace "
+                f"'openshift-tuning' (oc exit code {ip.returncode}): {ip.stderr.decode('utf-8').strip()}")
         print("IP = ", SERVER_IP)
         URL = "http://" + str(SERVER_IP)
 
