@@ -312,6 +312,13 @@ public class ExperimentValidation {
                     );
                 }
 
+                if (!missingMandatoryFields.isEmpty()) {
+                    errorMsg = String.format("Mandatory parameters missing %s ", missingMandatoryFields);
+                    validationOutputData.setErrorCode(HttpServletResponse.SC_BAD_REQUEST);
+                    validationOutputData.setSuccess(false);
+                    validationOutputData.setMessage(errorMsg);
+                    return validationOutputData;
+                }
 
                 if (AnalyzerConstants.AUTO.equalsIgnoreCase(expObj.getMode()) || AnalyzerConstants.RECREATE.equalsIgnoreCase(expObj.getMode())) {
                     // only vpa specific check for multiple term & model
