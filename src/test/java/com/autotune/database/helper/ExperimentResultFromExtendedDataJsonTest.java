@@ -1,0 +1,246 @@
+/*******************************************************************************
+ * Copyright (c) 2026 IBM Corporation and others.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *******************************************************************************/
+package com.autotune.database.helper;
+
+import com.autotune.analyzer.serviceObjects.UpdateResultsAPIObject;
+import com.autotune.analyzer.utils.AnalyzerConstants;
+import com.autotune.common.data.metrics.Metric;
+import com.autotune.common.data.metrics.MetricResults;
+import com.autotune.common.data.result.ContainerData;
+import com.autotune.common.data.result.ExperimentResultData;
+import com.autotune.common.data.result.IntervalResults;
+import com.autotune.common.data.result.NamespaceData;
+import com.autotune.common.k8sObjects.K8sObject;
+import com.autotune.database.table.KruizeResultsEntry;
+import com.google.gson.Gson;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The existing {@code RecommendationResultsLeanLoadTest} covers
+ * {@code experimentResultFromResultEntry}. This PR's hydrate path reads
+ * {@code extended_data} as text through {@code experimentResultFromExtendedDataJson}.
+ */
+class ExperimentResultFromExtendedDataJsonTest {
+    private static final Gson GSON = new Gson();
+    private static final String EXPERIMENT = "demo";
+    private static final String CLUSTER = "cluster-a";
+    private static final String CONTAINER = "tfb-server-0";
+    private static final Timestamp START = Timestamp.from(Instant.parse("2026-01-15T00:00:00Z"));
+    private static final Timestamp END = Timestamp.from(Instant.parse("2026-01-15T00:15:00Z"));
+
+    @Test
+    @DisplayName("container metrics from extended_data text match the old converter and the entry path")
+    void containerFromExtendedDataJsonMatchesOldConverter() {
+        KruizeResultsEntry stored = storedEntry(List.of(containerObject(containerWithUsageAndRequest())));
+        String extendedDataJson = stored.getExtended_data().toString();
+
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, stored.getVersion(), START, END, extendedDataJson);
+        ExperimentResultData fromEntry = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromResultEntry(stored, CLUSTER);
+        ExperimentResultData old = oldConverter(stored);
+
+        assertNotNull(fromJson);
+        assertMetric(fromJson, AnalyzerConstants.MetricName.cpuUsage, 0.12, "cores");
+        assertMetric(fromJson, AnalyzerConstants.MetricName.cpuRequest, 2.1, "cores");
+        assertEquals(metricAt(old, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getAvg(),
+                metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getAvg());
+        assertEquals(metricAt(old, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getMin(),
+                metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getMin());
+        assertEquals(metricAt(old, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getMax(),
+                metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getMax());
+        assertEquals(metricAt(old, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getSum(),
+                metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getSum());
+        assertEquals(metricAt(old, AnalyzerConstants.MetricName.cpuRequest).getAggregationInfoResult().getFormat(),
+                metricAt(fromJson, AnalyzerConstants.MetricName.cpuRequest).getAggregationInfoResult().getFormat());
+        assertEquals(metricAt(fromEntry, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getAvg(),
+                metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getAvg());
+        assertEquals(EXPERIMENT, fromJson.getExperiment_name());
+        assertEquals(CLUSTER, fromJson.getCluster_name());
+        assertEquals(START, fromJson.getIntervalStartTime());
+        assertEquals(END, fromJson.getIntervalEndTime());
+    }
+
+    @Test
+    @DisplayName("namespace metrics from extended_data text match the old converter")
+    void namespaceFromExtendedDataJsonMatchesOldConverter() {
+        HashMap<AnalyzerConstants.MetricName, Metric> metrics = new HashMap<>();
+        metrics.put(AnalyzerConstants.MetricName.namespaceCpuUsage, metric("""
+                {"name":"namespaceCpuUsage","results":{"aggregation_info":{"sum":3.0,"avg":1.5,"format":"cores"}}}
+                """));
+        NamespaceData namespaceData = new NamespaceData("payments", null, metrics);
+        HashMap<String, NamespaceData> namespaces = new HashMap<>();
+        namespaces.put("payments", namespaceData);
+        K8sObject k8sObject = new K8sObject();
+        k8sObject.setNamespace("payments");
+        k8sObject.setNamespaceDataMap(namespaces);
+
+        KruizeResultsEntry stored = storedEntry(List.of(k8sObject));
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, stored.getVersion(), START, END,
+                        stored.getExtended_data().toString());
+        ExperimentResultData old = oldConverter(stored);
+
+        assertNotNull(fromJson);
+        MetricResults fromJsonMetric = namespaceMetric(fromJson);
+        MetricResults oldMetric = namespaceMetric(old);
+        assertEquals(1.5, fromJsonMetric.getAggregationInfoResult().getAvg());
+        assertEquals(3.0, fromJsonMetric.getAggregationInfoResult().getSum());
+        assertEquals("cores", fromJsonMetric.getAggregationInfoResult().getFormat());
+        assertEquals(oldMetric.getAggregationInfoResult().getAvg(), fromJsonMetric.getAggregationInfoResult().getAvg());
+        assertEquals(oldMetric.getAggregationInfoResult().getFormat(), fromJsonMetric.getAggregationInfoResult().getFormat());
+    }
+
+    @Test
+    @DisplayName("unused jsonb fields are skipped and the kept metrics still parse")
+    void unusedFieldsAreSkipped() {
+        String json = """
+                {"kubernetes_objects":[{"type":"deployment","name":"tfb-qrh-deployment","namespace":"default",
+                "containers":{"tfb-server-0":{"container_name":"tfb-server-0","container_image_name":"kruize/tfb-db:1.15",
+                "recommendations":{"ignored":true},"results":{"ignored":true},
+                "metrics":{"cpuUsage":{"name":"cpuUsage","cycleDataMap":{},"trialSummaryResult":{},
+                "results":{"aggregation_info":{"avg":0.42,"sum":0.42,"format":"cores"},
+                "percentile_info":{},"percentile_results_available":false}}}}}}]}
+                """;
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json);
+        assertMetric(fromJson, AnalyzerConstants.MetricName.cpuUsage, 0.42, "cores");
+        assertEquals(0.42, metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getSum());
+    }
+
+    @Test
+    @DisplayName("a metric with no results fails the row with a clear message")
+    void metricWithoutResultsFailsRow() {
+        KruizeResultsEntry stored = storedEntry(List.of(containerObject(containerWithMetricWithoutResults())));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> DBHelpers.Converters.KruizeObjectConverters.experimentResultFromExtendedDataJson(
+                        EXPERIMENT, CLUSTER, stored.getVersion(), START, END, stored.getExtended_data().toString()));
+        assertTrue(e.getMessage().contains("cpuUsage"), e.getMessage());
+    }
+
+    @Test
+    @DisplayName("missing or empty extended_data is skipped")
+    void missingExtendedDataReturnsNull() {
+        assertNull(DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, null));
+        assertNull(DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, ""));
+        assertNull(DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, "{}"));
+    }
+
+    @Test
+    @DisplayName("an unexpected kubernetes_objects shape is not hydrated")
+    void unexpectedKubernetesObjectsShapeIsNotHydrated() {
+        // The stream parser falls back to Gson, which also rejects a non-array
+        // kubernetes_objects value. loadRecommendationResultsOnto already catches
+        // that exception and skips the row.
+        String json = "{\"kubernetes_objects\":{\"not\":\"an-array\"}}";
+        assertThrows(com.google.gson.JsonSyntaxException.class,
+                () -> DBHelpers.Converters.KruizeObjectConverters
+                        .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+    }
+
+    private static ExperimentResultData oldConverter(KruizeResultsEntry stored) {
+        List<UpdateResultsAPIObject> apiObjects = DBHelpers.Converters.KruizeObjectConverters
+                .convertResultEntryToUpdateResultsAPIObject(List.of(stored));
+        UpdateResultsAPIObject apiObject = apiObjects.get(0);
+        com.autotune.analyzer.kruizeObject.KruizeObject kruizeObject =
+                new com.autotune.analyzer.kruizeObject.KruizeObject();
+        kruizeObject.setClusterName(CLUSTER);
+        apiObject.setKruizeObject(kruizeObject);
+        return com.autotune.analyzer.serviceObjects.Converters.KruizeObjectConverters
+                .convertUpdateResultsAPIObjToExperimentResultData(apiObject);
+    }
+
+    private static void assertMetric(ExperimentResultData data, AnalyzerConstants.MetricName name, double avg, String format) {
+        MetricResults metricResults = metricAt(data, name);
+        assertNotNull(metricResults);
+        assertEquals(avg, metricResults.getAggregationInfoResult().getAvg());
+        assertEquals(format, metricResults.getAggregationInfoResult().getFormat());
+    }
+
+    private static MetricResults metricAt(ExperimentResultData data, AnalyzerConstants.MetricName name) {
+        ContainerData containerData = data.getKubernetes_objects().get(0).getContainerDataMap().get(CONTAINER);
+        assertNotNull(containerData.getResults());
+        IntervalResults intervalResults = containerData.getResults().get(END);
+        assertNotNull(intervalResults);
+        return intervalResults.getMetricResultsMap().get(name);
+    }
+
+    private static MetricResults namespaceMetric(ExperimentResultData data) {
+        NamespaceData namespaceData = data.getKubernetes_objects().get(0).getNamespaceDataMap().get("payments");
+        IntervalResults intervalResults = namespaceData.getResults().get(END);
+        assertNotNull(intervalResults);
+        return intervalResults.getMetricResultsMap().get(AnalyzerConstants.MetricName.namespaceCpuUsage);
+    }
+
+    private static KruizeResultsEntry storedEntry(List<K8sObject> kubernetesObjects) {
+        ExperimentResultData experimentResultData = new ExperimentResultData();
+        experimentResultData.setVersion("v2.0");
+        experimentResultData.setExperiment_name(EXPERIMENT);
+        experimentResultData.setCluster_name(CLUSTER);
+        experimentResultData.setIntervalStartTime(START);
+        experimentResultData.setIntervalEndTime(END);
+        experimentResultData.setKubernetes_objects(kubernetesObjects);
+        KruizeResultsEntry stored = DBHelpers.Converters.KruizeObjectConverters
+                .convertExperimentResultToExperimentResultsTable(experimentResultData);
+        assertNotNull(stored);
+        assertNotNull(stored.getExtended_data());
+        return stored;
+    }
+
+    private static ContainerData containerWithUsageAndRequest() {
+        HashMap<AnalyzerConstants.MetricName, Metric> metrics = new HashMap<>();
+        metrics.put(AnalyzerConstants.MetricName.cpuUsage, metric("""
+                {"name":"cpuUsage","results":{"aggregation_info":{"min":0.54,"max":0.94,"sum":0.52,"avg":0.12,"format":"cores"}}}
+                """));
+        metrics.put(AnalyzerConstants.MetricName.cpuRequest, metric("""
+                {"name":"cpuRequest","results":{"aggregation_info":{"sum":3.4,"avg":2.1,"format":"cores"}}}
+                """));
+        return new ContainerData(CONTAINER, "kruize/tfb-db:1.15", null, metrics);
+    }
+
+    private static ContainerData containerWithMetricWithoutResults() {
+        HashMap<AnalyzerConstants.MetricName, Metric> metrics = new HashMap<>();
+        metrics.put(AnalyzerConstants.MetricName.cpuUsage, metric("{\"name\":\"cpuUsage\"}"));
+        return new ContainerData(CONTAINER, "kruize/tfb-db:1.15", null, metrics);
+    }
+
+    private static Metric metric(String json) {
+        return GSON.fromJson(json, Metric.class);
+    }
+
+    private static K8sObject containerObject(ContainerData containerData) {
+        K8sObject k8sObject = new K8sObject("tfb-qrh-deployment", "deployment", "default");
+        HashMap<String, ContainerData> containers = new HashMap<>();
+        containers.put(CONTAINER, containerData);
+        k8sObject.setContainerDataMap(containers);
+        return k8sObject;
+    }
+}
