@@ -7,6 +7,7 @@ import com.autotune.analyzer.exceptions.InvalidTermException;
 import com.autotune.analyzer.kruizeObject.KruizeObject;
 import com.autotune.analyzer.kruizeObject.ModelSettings;
 import com.autotune.analyzer.kruizeObject.RecommendationSettings;
+import com.autotune.analyzer.kruizeObject.TermSettings;
 import com.autotune.analyzer.performanceProfiles.MetricProfileCollection;
 import com.autotune.analyzer.performanceProfiles.PerformanceProfile;
 import com.autotune.analyzer.recommendations.*;
@@ -46,6 +47,7 @@ import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 import static com.autotune.analyzer.recommendations.RecommendationConstants.RecommendationValueConstants.*;
 import static com.autotune.analyzer.utils.AnalyzerConstants.ServiceConstants.CHARACTER_ENCODING;
@@ -104,6 +106,10 @@ public class RecommendationEngine implements RecommendationEngineService {
         registerModel(performanceBasedRecommendationModel);
 
         RecommendationSettings recommendationSettings = kruizeObject.getRecommendation_settings();
+        if (null == recommendationSettings) {
+            recommendationSettings = new RecommendationSettings();
+            kruizeObject.setRecommendation_settings(recommendationSettings);
+        }
         List<String> models = new ArrayList<>() ;
         models.add(KruizeConstants.JSONKeys.PERFORMANCE);
         ModelSettings modelSettings = new ModelSettings();
@@ -112,28 +118,81 @@ public class RecommendationEngine implements RecommendationEngineService {
 
     }
 
+    /**
+     * Registry of built-in models: model name (case-insensitive) -> factory creating the model.
+     * To make a new built-in model available for user-specified models, add one entry here;
+     * loadCustomRecommendationModels needs no change.
+     * Note: the default model sets (loadDefaultRecommendationModels and
+     * loadDefaultRecommendationModelForAutoAndRecreate) are intentionally fixed and do not read this registry.
+     */
+    private static final Map<String, Supplier<RecommendationModel>> BUILT_IN_MODELS = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+
+    static {
+        // Todo: add custom cost / performance parameters from the user inputs
+        BUILT_IN_MODELS.put(KruizeConstants.JSONKeys.COST, () -> new CostBasedRecommendationModel(COST_RECOMMENDATION_TUNABLES));
+        BUILT_IN_MODELS.put(KruizeConstants.JSONKeys.PERFORMANCE, () -> new PerformanceBasedRecommendationModel(PERFORMANCE_RECOMMENDATION_TUNABLES));
+        BUILT_IN_MODELS.put(KruizeConstants.JSONKeys.STABILITY, () -> new StabilityBasedRecommendationModel(STABILITY_RECOMMENDATION_TUNABLES));
+    }
+
     private void loadCustomRecommendationModels(List<String> modelName,  Map<String, RecommendationTunables> settings) throws InvalidModelException {
         // Add new models
         recommendationModels = new ArrayList<>();
         for (String model : modelName) {
-            if (KruizeConstants.JSONKeys.COST.equalsIgnoreCase(model)) {
-                // Create Cost based model
-                // Todo: add custom cost parameters over here
-                CostBasedRecommendationModel costBasedRecommendationModel = new CostBasedRecommendationModel(COST_RECOMMENDATION_TUNABLES);
-                registerModel(costBasedRecommendationModel);
-            } else if (KruizeConstants.JSONKeys.PERFORMANCE.equalsIgnoreCase(model)) {
-                // Create Performance based model
-                // Todo: add custom performance parameters over here from the user inputs
-                PerformanceBasedRecommendationModel performanceBasedRecommendationModel = new PerformanceBasedRecommendationModel(PERFORMANCE_RECOMMENDATION_TUNABLES);
-                registerModel(performanceBasedRecommendationModel);
-            } else if (KruizeConstants.JSONKeys.STABILITY.equalsIgnoreCase(model)) {
-                StabilityBasedRecommendationModel stabilityBasedRecommendationModel = new StabilityBasedRecommendationModel(STABILITY_RECOMMENDATION_TUNABLES);
-                registerModel(stabilityBasedRecommendationModel);
+            Supplier<RecommendationModel> builtInModel = BUILT_IN_MODELS.get(model);
+            if (null != builtInModel) {
+                registerModel(builtInModel.get());
             } else {
                 // Create Custom model
-                RecommendationTunables genericTunables = settings.get(model);
-                GenericRecommendationModel genericRecommendationModel = new GenericRecommendationModel(model, genericTunables);
-                registerModel(genericRecommendationModel);
+                RecommendationTunables genericTunables = null != settings ? settings.get(model) : null;
+                registerModel(new GenericRecommendationModel(model, genericTunables));
+            }
+        }
+    }
+
+    /**
+     * Term -> model pairings (term name is case-insensitive). If the user specifies only one side of a pair,
+     * the other side is generated automatically. To add a new pairing, add one entry here.
+     */
+    private static final Map<String, String> TERM_TO_PAIRED_MODEL = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+
+    static {
+        TERM_TO_PAIRED_MODEL.put(KruizeConstants.JSONKeys.FLEX, KruizeConstants.JSONKeys.STABILITY);
+    }
+
+    /**
+     * Pairs a term with its model (see {@link #TERM_TO_PAIRED_MODEL}) when the user specified only one of them:
+     * - only a paired term given (no models)  -> only its paired model is generated
+     * - only a paired model given (no terms)  -> only its paired term is generated
+     * If the user specified both terms and models, their input is used as is.
+     */
+    private void pairTermWithModel(KruizeObject kruizeObject) {
+        RecommendationSettings settings = kruizeObject.getRecommendation_settings();
+        if (null == settings) {
+            return;
+        }
+        List<String> userTerms = null != settings.getTermSettings() ? settings.getTermSettings().getTerms() : null;
+        List<String> userModels = null != settings.getModelSettings() ? settings.getModelSettings().getModels() : null;
+
+        boolean noModels = null == userModels || userModels.isEmpty();
+        boolean noTerms = null == userTerms || userTerms.isEmpty();
+
+        if (noModels && null != userTerms && userTerms.size() == 1) {
+            String pairedModel = TERM_TO_PAIRED_MODEL.get(userTerms.get(0));
+            if (null != pairedModel) {
+                if (null == settings.getModelSettings()) {
+                    settings.setModelSettings(new ModelSettings());
+                }
+                settings.getModelSettings().setModels(new ArrayList<>(List.of(pairedModel)));
+            }
+        } else if (noTerms && null != userModels && userModels.size() == 1) {
+            for (Map.Entry<String, String> pair : TERM_TO_PAIRED_MODEL.entrySet()) {
+                if (pair.getValue().equalsIgnoreCase(userModels.get(0))) {
+                    if (null == settings.getTermSettings()) {
+                        settings.setTermSettings(new TermSettings());
+                    }
+                    settings.getTermSettings().setTerms(new ArrayList<>(List.of(pair.getKey())));
+                    break;
+                }
             }
         }
     }
@@ -301,6 +360,8 @@ public class RecommendationEngine implements RecommendationEngineService {
         mainKruizeExperimentMAP.put(kruizeObject.getExperimentName(), kruizeObject);
         // continue to generate recommendation when kruizeObject is successfully created
         try {
+            pairTermWithModel(kruizeObject);
+
             // term settings for different use cases
             if (kruizeObject.getMode().equalsIgnoreCase(AnalyzerConstants.MONITOR)) {
                 // monitoring mode
