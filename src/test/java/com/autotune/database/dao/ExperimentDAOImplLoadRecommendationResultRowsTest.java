@@ -39,7 +39,6 @@ import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -112,6 +111,8 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
         ArgumentCaptor<Calendar> boundCalendar = ArgumentCaptor.forClass(Calendar.class);
         verify(statement).setTimestamp(org.mockito.ArgumentMatchers.eq(2), org.mockito.ArgumentMatchers.eq(start), boundCalendar.capture());
         assertEquals(TimeZone.getTimeZone("Asia/Kolkata"), boundCalendar.getValue().getTimeZone());
+        verify(statement).setTimestamp(org.mockito.ArgumentMatchers.eq(3), org.mockito.ArgumentMatchers.eq(end), boundCalendar.capture());
+        assertEquals(TimeZone.getTimeZone("Asia/Kolkata"), boundCalendar.getAllValues().get(1).getTimeZone());
         ArgumentCaptor<Calendar> readCalendar = ArgumentCaptor.forClass(Calendar.class);
         verify(resultSet).getTimestamp(org.mockito.ArgumentMatchers.eq("interval_start_time"), readCalendar.capture());
         assertEquals(TimeZone.getTimeZone("Asia/Kolkata"), readCalendar.getValue().getTimeZone());
@@ -137,7 +138,7 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
                     "demo-exp", null,
                     Timestamp.from(Instant.parse("2024-01-01T00:00:00Z")),
                     Timestamp.from(Instant.parse("2024-01-02T00:00:00Z"))));
-            assertTrue(e.getMessage().startsWith("Error while loading results from the database due to : "));
+            assertEquals("Error while loading results from the database due to : boom", e.getMessage());
         }
         long after = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadResultsByExperimentName").tag("status", "failure").timers()
                 .stream().mapToLong(t -> t.count()).sum();
