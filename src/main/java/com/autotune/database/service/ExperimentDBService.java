@@ -275,6 +275,7 @@ public class ExperimentDBService {
         if (found) {
             String clusterName = kruizeObject.getClusterName();
             List<ExperimentResultData> resultDataList = new ArrayList<>();
+            boolean loggedStackTrace = false;
             for (RecommendationResultRow row : rows) {
                 try {
                     ExperimentResultData experimentResultData = DBHelpers.Converters.KruizeObjectConverters
@@ -291,9 +292,9 @@ public class ExperimentDBService {
                         resultDataList.add(experimentResultData);
                     }
                 } catch (IllegalArgumentException e) {
-                    LOGGER.error("Failed to convert DB data to local: {}", e.getMessage(), e);
+                    loggedStackTrace = logRowConvertError("Failed to convert DB data to local: {}", e, loggedStackTrace);
                 } catch (Exception e) {
-                    LOGGER.error("Unexpected error: {}", e.getMessage(), e);
+                    loggedStackTrace = logRowConvertError("Unexpected error: {}", e, loggedStackTrace);
                 }
             }
             if (!resultDataList.isEmpty()) {
@@ -311,6 +312,18 @@ public class ExperimentDBService {
                 (doneNs - afterJdbcNs) / 1_000_000,
                 (doneNs - startedNs) / 1_000_000);
         return found;
+    }
+
+    /**
+     * Logs a bad-row convert error. Includes the stack trace only on the first failure in this request.
+     */
+    private static boolean logRowConvertError(String message, Exception e, boolean alreadyLoggedStackTrace) {
+        if (!alreadyLoggedStackTrace) {
+            LOGGER.error(message, e.getMessage(), e);
+            return true;
+        }
+        LOGGER.error(message, e.getMessage());
+        return true;
     }
 
     /**
