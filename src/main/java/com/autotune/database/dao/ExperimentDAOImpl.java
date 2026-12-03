@@ -26,6 +26,7 @@ import com.autotune.database.helper.RecommendationResultRow;
 import com.autotune.database.init.KruizeHibernateUtil;
 import com.autotune.database.table.*;
 import com.autotune.database.table.lm.*;
+import com.autotune.operator.KruizeDeploymentInfo;
 import com.autotune.utils.KruizeConstants;
 import com.autotune.utils.MetricsConfig;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -1986,16 +1987,19 @@ public class ExperimentDAOImpl implements ExperimentDAO {
             sql = sql + DBConstants.SQLQUERY.SELECT_RECOMMENDATION_RESULT_ROWS_AND_CLUSTER_NAME_IS_NULL;
         }
         final String query = sql;
+        String statusValue = "failure";
+        Timer.Sample timerLoadResultsExpName = Timer.start(MetricsConfig.meterRegistry());
         try (Session session = KruizeHibernateUtil.getSessionFactory().openSession()) {
             session.setDefaultReadOnly(true);
             session.setHibernateFlushMode(FlushMode.MANUAL);
-            return session.doReturningWork(connection -> {
-                Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+            List<RecommendationResultRow> loadedRows = session.doReturningWork(connection -> {
+                // Same timezone Hibernate uses for kruize_results timestamps (hibernate.jdbc.time_zone)
+                Calendar jdbcCalendar = Calendar.getInstance(resolveJdbcTimeZone());
                 List<RecommendationResultRow> rows = new ArrayList<>();
                 try (PreparedStatement statement = connection.prepareStatement(query)) {
                     statement.setString(1, experimentName);
-                    statement.setTimestamp(2, interval_start_time, utc);
-                    statement.setTimestamp(3, interval_end_time, utc);
+                    statement.setTimestamp(2, interval_start_time, jdbcCalendar);
+                    statement.setTimestamp(3, interval_end_time, jdbcCalendar);
                     if (cluster_name != null) {
                         statement.setString(4, cluster_name);
                     }
@@ -2003,8 +2007,8 @@ public class ExperimentDAOImpl implements ExperimentDAO {
                         while (resultSet.next()) {
                             rows.add(new RecommendationResultRow(
                                     resultSet.getString("experiment_name"),
-                                    resultSet.getTimestamp("interval_start_time", utc),
-                                    resultSet.getTimestamp("interval_end_time", utc),
+                                    resultSet.getTimestamp("interval_start_time", jdbcCalendar),
+                                    resultSet.getTimestamp("interval_end_time", jdbcCalendar),
                                     resultSet.getString("version"),
                                     resultSet.getString("extended_data")));
                         }
@@ -2012,10 +2016,28 @@ public class ExperimentDAOImpl implements ExperimentDAO {
                 }
                 return rows;
             });
+            statusValue = "success";
+            return loadedRows;
         } catch (Exception e) {
             LOGGER.error("Not able to load results due to: {}", e.getMessage());
             throw new Exception("Error while loading results from the database due to : " + e.getMessage());
+        } finally {
+            if (null != timerLoadResultsExpName) {
+                MetricsConfig.timerLoadResultsExpName = MetricsConfig.timerBLoadResultsExpName.tag("status", statusValue).register(MetricsConfig.meterRegistry());
+                timerLoadResultsExpName.stop(MetricsConfig.timerLoadResultsExpName);
+            }
         }
+    }
+
+    /**
+     * Timezone used for kruize_results timestamps: the configured hibernate timezone, UTC when it is not set.
+     */
+    static TimeZone resolveJdbcTimeZone() {
+        String configured = KruizeDeploymentInfo.settings_hibernate_time_zone;
+        if (configured == null || configured.trim().isEmpty()) {
+            return TimeZone.getTimeZone("UTC");
+        }
+        return TimeZone.getTimeZone(configured.trim());
     }
 
     @Override
