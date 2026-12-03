@@ -116,6 +116,8 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
         ArgumentCaptor<Calendar> readCalendar = ArgumentCaptor.forClass(Calendar.class);
         verify(resultSet).getTimestamp(org.mockito.ArgumentMatchers.eq("interval_start_time"), readCalendar.capture());
         assertEquals(TimeZone.getTimeZone("Asia/Kolkata"), readCalendar.getValue().getTimeZone());
+        verify(resultSet).getTimestamp(org.mockito.ArgumentMatchers.eq("interval_end_time"), readCalendar.capture());
+        assertEquals(TimeZone.getTimeZone("Asia/Kolkata"), readCalendar.getAllValues().get(1).getTimeZone());
 
         long after = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadResultsByExperimentName").tag("status", "success").timers()
                 .stream().mapToLong(t -> t.count()).sum();
