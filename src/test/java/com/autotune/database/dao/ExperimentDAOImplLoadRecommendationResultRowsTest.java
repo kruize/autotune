@@ -95,11 +95,12 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
         when(resultSet.getString("experiment_name")).thenReturn("demo-exp");
         when(resultSet.getString("version")).thenReturn("1.0");
         when(resultSet.getString("extended_data")).thenReturn("{}");
-        when(resultSet.getTimestamp(anyString(), any(Calendar.class))).thenReturn(end);
+        when(resultSet.getTimestamp(org.mockito.ArgumentMatchers.eq("interval_start_time"), any(Calendar.class))).thenReturn(start);
+        when(resultSet.getTimestamp(org.mockito.ArgumentMatchers.eq("interval_end_time"), any(Calendar.class))).thenReturn(end);
         doAnswer(invocation -> ((ReturningWork<?>) invocation.getArgument(0)).execute(connection))
                 .when(session).doReturningWork(any());
 
-        long before = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadResultsByExperimentName").tag("status", "success").timers()
+        long before = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadRecommendationResultRows").tag("status", "success").timers()
                 .stream().mapToLong(t -> t.count()).sum();
         List<RecommendationResultRow> rows;
         try (var hibernate = mockStatic(KruizeHibernateUtil.class)) {
@@ -108,6 +109,8 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
         }
 
         assertEquals(1, rows.size());
+        assertEquals(start, rows.get(0).getIntervalStartTime());
+        assertEquals(end, rows.get(0).getIntervalEndTime());
         ArgumentCaptor<Calendar> boundCalendar = ArgumentCaptor.forClass(Calendar.class);
         verify(statement).setTimestamp(org.mockito.ArgumentMatchers.eq(2), org.mockito.ArgumentMatchers.eq(start), boundCalendar.capture());
         assertEquals(TimeZone.getTimeZone("Asia/Kolkata"), boundCalendar.getValue().getTimeZone());
@@ -119,7 +122,7 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
         verify(resultSet).getTimestamp(org.mockito.ArgumentMatchers.eq("interval_end_time"), readCalendar.capture());
         assertEquals(TimeZone.getTimeZone("Asia/Kolkata"), readCalendar.getAllValues().get(1).getTimeZone());
 
-        long after = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadResultsByExperimentName").tag("status", "success").timers()
+        long after = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadRecommendationResultRows").tag("status", "success").timers()
                 .stream().mapToLong(t -> t.count()).sum();
         assertEquals(before + 1, after);
     }
@@ -132,7 +135,7 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
         when(sessionFactory.openSession()).thenReturn(session);
         when(session.doReturningWork(any())).thenThrow(new RuntimeException("boom"));
 
-        long before = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadResultsByExperimentName").tag("status", "failure").timers()
+        long before = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadRecommendationResultRows").tag("status", "failure").timers()
                 .stream().mapToLong(t -> t.count()).sum();
         try (var hibernate = mockStatic(KruizeHibernateUtil.class)) {
             hibernate.when(KruizeHibernateUtil::getSessionFactory).thenReturn(sessionFactory);
@@ -142,7 +145,7 @@ public class ExperimentDAOImplLoadRecommendationResultRowsTest {
                     Timestamp.from(Instant.parse("2024-01-02T00:00:00Z"))));
             assertEquals("Error while loading results from the database due to : boom", e.getMessage());
         }
-        long after = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadResultsByExperimentName").tag("status", "failure").timers()
+        long after = MetricsConfig.meterRegistry().find("kruizeDB").tag("method", "loadRecommendationResultRows").tag("status", "failure").timers()
                 .stream().mapToLong(t -> t.count()).sum();
         assertEquals(before + 1, after);
     }

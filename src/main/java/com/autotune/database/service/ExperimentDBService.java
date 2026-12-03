@@ -291,9 +291,9 @@ public class ExperimentDBService {
                         resultDataList.add(experimentResultData);
                     }
                 } catch (IllegalArgumentException e) {
-                    LOGGER.error("Failed to convert DB data to local: {}", e.getMessage());
+                    LOGGER.error("Failed to convert DB data to local: {}", e.getMessage(), e);
                 } catch (Exception e) {
-                    LOGGER.error("Unexpected error: {}", e.getMessage());
+                    LOGGER.error("Unexpected error: {}", e.getMessage(), e);
                 }
             }
             if (!resultDataList.isEmpty()) {

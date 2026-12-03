@@ -1975,6 +1975,11 @@ public class ExperimentDAOImpl implements ExperimentDAO {
         return kruizeResultsEntries;
     }
 
+    /**
+     * JDBC fetch of the columns the recommendation hydrate reads. Same predicates as
+     * {@link #loadResultsByExperimentName} when both timestamps are set. A null bound
+     * returns an empty list.
+     */
     @Override
     public List<RecommendationResultRow> loadRecommendationResultRows(String experimentName, String cluster_name, Timestamp interval_start_time, Timestamp interval_end_time) throws Exception {
         if (interval_start_time == null || interval_end_time == null) {
@@ -1988,7 +1993,7 @@ public class ExperimentDAOImpl implements ExperimentDAO {
         }
         final String query = sql;
         String statusValue = "failure";
-        Timer.Sample timerLoadResultsExpName = Timer.start(MetricsConfig.meterRegistry());
+        Timer.Sample timerLoadRecommendationResultRows = Timer.start(MetricsConfig.meterRegistry());
         try (Session session = KruizeHibernateUtil.getSessionFactory().openSession()) {
             session.setDefaultReadOnly(true);
             session.setHibernateFlushMode(FlushMode.MANUAL);
@@ -2022,9 +2027,9 @@ public class ExperimentDAOImpl implements ExperimentDAO {
             LOGGER.error("Not able to load results due to: {}", e.getMessage());
             throw new Exception("Error while loading results from the database due to : " + e.getMessage());
         } finally {
-            if (null != timerLoadResultsExpName) {
-                MetricsConfig.timerLoadResultsExpName = MetricsConfig.timerBLoadResultsExpName.tag("status", statusValue).register(MetricsConfig.meterRegistry());
-                timerLoadResultsExpName.stop(MetricsConfig.timerLoadResultsExpName);
+            if (null != timerLoadRecommendationResultRows) {
+                MetricsConfig.timerLoadRecommendationResultRows = MetricsConfig.timerBLoadRecommendationResultRows.tag("status", statusValue).register(MetricsConfig.meterRegistry());
+                timerLoadRecommendationResultRows.stop(MetricsConfig.timerLoadRecommendationResultRows);
             }
         }
     }
