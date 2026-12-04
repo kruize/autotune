@@ -44,13 +44,20 @@ public class SecurityHeadersHandler extends Handler.Wrapper {
 
     /**
      * Creates an {@link HttpConfiguration} that suppresses the {@code Server} response header
-     * so that the Jetty name and version are not leaked (ZAP rule 10036).
+     * (ZAP rule 10036) and injects {@code X-Content-Type-Options: nosniff} via an
+     * {@link HttpConfiguration.Customizer} so the header is present even on parser-level error
+     * responses that never reach the handler chain.
      *
      * @return the HTTP configuration to be used by the {@code ServerConnector}
      */
     public static HttpConfiguration createHttpConfiguration() {
         HttpConfiguration httpConfiguration = new HttpConfiguration();
         httpConfiguration.setSendServerVersion(false);
+        httpConfiguration.addCustomizer((request, responseHeaders) -> {
+            responseHeaders.put(KruizeConstants.SecurityHeaders.X_CONTENT_TYPE_OPTIONS,
+                    KruizeConstants.SecurityHeaders.NOSNIFF);
+            return request;
+        });
         return httpConfiguration;
     }
 }
