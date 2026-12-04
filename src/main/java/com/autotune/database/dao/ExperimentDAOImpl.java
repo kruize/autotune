@@ -22,9 +22,11 @@ import com.autotune.analyzer.utils.AnalyzerConstants;
 import com.autotune.analyzer.utils.AnalyzerErrorConstants;
 import com.autotune.common.data.ValidationOutputData;
 import com.autotune.database.helper.DBConstants;
+import com.autotune.database.helper.RecommendationResultRow;
 import com.autotune.database.init.KruizeHibernateUtil;
 import com.autotune.database.table.*;
 import com.autotune.database.table.lm.*;
+import com.autotune.operator.KruizeDeploymentInfo;
 import com.autotune.utils.KruizeConstants;
 import com.autotune.utils.MetricsConfig;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -32,6 +34,7 @@ import io.micrometer.core.instrument.Timer;
 import jakarta.persistence.EntityExistsException;
 import jakarta.persistence.NoResultException;
 import jakarta.persistence.PersistenceException;
+import org.hibernate.FlushMode;
 import org.hibernate.HibernateException;
 import org.hibernate.JDBCException;
 import org.hibernate.NonUniqueObjectException;
@@ -47,6 +50,7 @@ import org.slf4j.LoggerFactory;
 
 import javax.servlet.http.HttpServletResponse;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLNonTransientConnectionException;
 import java.sql.SQLTransientConnectionException;
@@ -1969,6 +1973,76 @@ public class ExperimentDAOImpl implements ExperimentDAO {
             }
         }
         return kruizeResultsEntries;
+    }
+
+    /**
+     * JDBC fetch of the columns the recommendation hydrate reads. Same predicates as
+     * {@link #loadResultsByExperimentName} when both timestamps are set. A null bound
+     * returns an empty list.
+     */
+    @Override
+    public List<RecommendationResultRow> loadRecommendationResultRows(String experimentName, String cluster_name, Timestamp interval_start_time, Timestamp interval_end_time) throws Exception {
+        if (interval_start_time == null || interval_end_time == null) {
+            return Collections.emptyList();
+        }
+        String sql = DBConstants.SQLQUERY.SELECT_RECOMMENDATION_RESULT_ROWS;
+        if (cluster_name != null) {
+            sql = sql + DBConstants.SQLQUERY.SELECT_RECOMMENDATION_RESULT_ROWS_AND_CLUSTER_NAME;
+        } else {
+            sql = sql + DBConstants.SQLQUERY.SELECT_RECOMMENDATION_RESULT_ROWS_AND_CLUSTER_NAME_IS_NULL;
+        }
+        final String query = sql;
+        String statusValue = "failure";
+        Timer.Sample timerLoadRecommendationResultRows = Timer.start(MetricsConfig.meterRegistry());
+        try (Session session = KruizeHibernateUtil.getSessionFactory().openSession()) {
+            session.setDefaultReadOnly(true);
+            session.setHibernateFlushMode(FlushMode.MANUAL);
+            List<RecommendationResultRow> loadedRows = session.doReturningWork(connection -> {
+                // Same timezone Hibernate uses for kruize_results timestamps (hibernate.jdbc.time_zone)
+                Calendar jdbcCalendar = Calendar.getInstance(resolveJdbcTimeZone());
+                List<RecommendationResultRow> rows = new ArrayList<>();
+                try (PreparedStatement statement = connection.prepareStatement(query)) {
+                    statement.setString(1, experimentName);
+                    statement.setTimestamp(2, interval_start_time, jdbcCalendar);
+                    statement.setTimestamp(3, interval_end_time, jdbcCalendar);
+                    if (cluster_name != null) {
+                        statement.setString(4, cluster_name);
+                    }
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        while (resultSet.next()) {
+                            rows.add(new RecommendationResultRow(
+                                    resultSet.getString("experiment_name"),
+                                    resultSet.getTimestamp("interval_start_time", jdbcCalendar),
+                                    resultSet.getTimestamp("interval_end_time", jdbcCalendar),
+                                    resultSet.getString("version"),
+                                    resultSet.getString("extended_data")));
+                        }
+                    }
+                }
+                return rows;
+            });
+            statusValue = "success";
+            return loadedRows;
+        } catch (Exception e) {
+            LOGGER.error("Not able to load results due to: {}", e.getMessage());
+            throw new Exception("Error while loading results from the database due to : " + e.getMessage());
+        } finally {
+            if (null != timerLoadRecommendationResultRows) {
+                MetricsConfig.timerLoadRecommendationResultRows = MetricsConfig.timerBLoadRecommendationResultRows.tag("status", statusValue).register(MetricsConfig.meterRegistry());
+                timerLoadRecommendationResultRows.stop(MetricsConfig.timerLoadRecommendationResultRows);
+            }
+        }
+    }
+
+    /**
+     * Timezone used for kruize_results timestamps: the configured hibernate timezone, UTC when it is not set.
+     */
+    static TimeZone resolveJdbcTimeZone() {
+        String configured = KruizeDeploymentInfo.settings_hibernate_time_zone;
+        if (configured == null || configured.trim().isEmpty()) {
+            return TimeZone.getTimeZone("UTC");
+        }
+        return TimeZone.getTimeZone(configured.trim());
     }
 
     @Override
