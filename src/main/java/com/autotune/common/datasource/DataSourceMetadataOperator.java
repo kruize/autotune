@@ -144,6 +144,7 @@ public class DataSourceMetadataOperator {
 
         if (null == dataSourceHashMap || !dataSourceHashMap.containsKey(dataSourceName)) {
             LOGGER.debug(KruizeConstants.DataSourceConstants.DataSourceMetadataErrorMsgs.DATASOURCE_METADATA_DATASOURCE_NOT_AVAILABLE + "{}", dataSourceName);
+            return;
         }
 
         dataSourceHashMap.remove(dataSourceName);

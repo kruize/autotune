@@ -211,8 +211,8 @@ public class DataSourceManager {
         String dataSourceName = dataSourceInfo.getName();
         DataSourceMetadataInfo dataSourceMetadataInfo = fetchDataSourceMetadataFromDBByName(dataSourceName, "false");
         if (null == dataSourceMetadataInfo) {
-            throw new DataSourceDoesNotExist(
-                    String.format(AnalyzerErrorConstants.APIErrors.DSMetadataAPI.DATASOURCE_METADATA_DELETE_ERROR_MSG, dataSourceName));
+            LOGGER.debug(String.format(AnalyzerErrorConstants.APIErrors.DSMetadataAPI.DATASOURCE_METADATA_DELETE_ERROR_MSG, dataSourceName));
+            return;
         }
         // delete metadata from DB
         deleteMetadataFromDB(dataSourceName);
