@@ -27,11 +27,11 @@ tuned.
 
 Currently we have the following pre-defined profiles
 
-| Profile Name                           | yaml                                        | Associated Source | Comments                                       |
-|----------------------------------------|---------------------------------------------|-------------------|------------------------------------------------|
-| resource-optimization-openshift        | [resource-optimization-openshift yaml](https://github.com/kruize/autotune/blob/master/manifests/autotune/performance-profiles/resource_optimization_openshift.yaml)        | [ResourceOptimizationOpenshiftImpl.java](https://github.com/kruize/autotune/blob/master/src/main/java/com/autotune/analyzer/performanceProfiles/PerformanceProfileInterface/ResourceOptimizationOpenshiftImpl.java)            | This is used for Remote Monitoring Usecase     |
-| resource-optimization-local-monitoring | [resource-optimization-local-monitoring yaml](https://github.com/kruize/autotune/blob/master/manifests/autotune/performance-profiles/resource_optimization_local_monitoring.yaml) | [ResourceOptimizationOpenshiftImpl.java](https://github.com/kruize/autotune/blob/master/src/main/java/com/autotune/analyzer/performanceProfiles/PerformanceProfileInterface/ResourceOptimizationOpenshiftImpl.java)            | This is used for Local Monitoring Usecase     |
-| default                                | NA (User defined SLO)                       | [source](https://github.com/kruize/autotune/blob/master/src/main/java/com/autotune/analyzer/performanceProfiles/PerformanceProfileInterface/DefaultImpl.java)            | This is applicable to all to Autotune Usecases |
+| Profile Name                           | yaml                                                                                                                                                                              | Associated Source                                                                                                                                                                                                   | Comments                                       |
+|----------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------|
+| resource-optimization-openshift        | [resource-optimization-openshift yaml](https://github.com/kruize/autotune/blob/master/manifests/autotune/performance-profiles/resource_optimization_openshift.yaml)               | [ResourceOptimizationOpenshiftImpl.java](https://github.com/kruize/autotune/blob/master/src/main/java/com/autotune/analyzer/performanceProfiles/PerformanceProfileInterface/ResourceOptimizationOpenshiftImpl.java) | This is used for Remote Monitoring Usecase     |
+| resource-optimization-local-monitoring | [resource-optimization-local-monitoring yaml](https://github.com/kruize/autotune/blob/master/manifests/autotune/performance-profiles/resource_optimization_local_monitoring.yaml) | [ResourceOptimizationOpenshiftImpl.java](https://github.com/kruize/autotune/blob/master/src/main/java/com/autotune/analyzer/performanceProfiles/PerformanceProfileInterface/ResourceOptimizationOpenshiftImpl.java) | This is used for Local Monitoring Usecase      |
+| default                                | NA (User defined SLO)                                                                                                                                                             | [source](https://github.com/kruize/autotune/blob/master/src/main/java/com/autotune/analyzer/performanceProfiles/PerformanceProfileInterface/DefaultImpl.java)                                                       | This is applicable to all to Autotune Usecases |
 
 ## Resource scope settings
 
@@ -42,33 +42,33 @@ list of the provisioning states for which a recommendation is kept.
 "recommendation_settings": {
   "threshold": "0.1",
   "resource_scope_settings": {
-    "cpu":    ["under_provisioned", "idle"],
-    "memory": ["over_provisioned"]
+    "cpu":    ["under-provisioned", "idle"],
+    "memory": ["over-provisioned"]
   }
 }
 ```
 
-| Resource | Valid scopes                                                      | Notes                                            |
-|----------|-------------------------------------------------------------------|--------------------------------------------------|
-| `cpu`    | `under_provisioned`, `over_provisioned`, `optimised`, `idle`, `all` | `idle` means CPU usage below 1 millicore         |
-| `memory` | `under_provisioned`, `over_provisioned`, `optimised`, `all`         | Memory has no idle state, so `idle` is rejected  |
+| Resource | Valid scopes                                                        | Notes                                           |
+|----------|---------------------------------------------------------------------|-------------------------------------------------|
+| `cpu`    | `under-provisioned`, `over-provisioned`, `optimised`, `idle`, `all` | `idle` means CPU usage below 1 millicore        |
+| `memory` | `under-provisioned`, `over-provisioned`, `optimised`, `all`         | Memory has no idle state, so `idle` is rejected |
 
 Values are case-insensitive. `optimized` is accepted as an alias for `optimised`.
 
 **How a state is decided.** The state comes from the variation of the recommended *requests* against the current
 requests (limits are derived from requests and are not used). A variation within the experiment's `threshold` counts as
-`optimised`, a positive variation as `under_provisioned` and a negative one as `over_provisioned`. A CPU that is idle is
+`optimised`, a positive variation as `under-provisioned` and a negative one as `over-provisioned`. A CPU that is idle is
 `idle` whatever its variation.
 
 **How scopes are combined.** A recommendation is kept only if every resource you specify matches (AND). A resource key
 you leave out is unconstrained. `all` matches any state, so it switches filtering off for that resource.
 
-| `resource_scope_settings`                          | Recommendation is kept when                                   |
-|----------------------------------------------------|---------------------------------------------------------------|
-| `{"memory": ["under_provisioned"]}`                | memory is under-provisioned, whatever the CPU state           |
-| `{"cpu": ["over_provisioned"]}`                    | CPU is over-provisioned, whatever the memory state            |
-| `{"cpu": ["idle"], "memory": ["over_provisioned"]}`| CPU is idle and memory is over-provisioned                    |
-| `{"cpu": ["all"], "memory": ["all"]}`              | always (no filtering)                                         |
+| `resource_scope_settings`                           | Recommendation is kept when                         |
+|-----------------------------------------------------|-----------------------------------------------------|
+| `{"memory": ["under-provisioned"]}`                 | memory is under-provisioned, whatever the CPU state |
+| `{"cpu": ["over-provisioned"]}`                     | CPU is over-provisioned, whatever the memory state  |
+| `{"cpu": ["idle"], "memory": ["over-provisioned"]}` | CPU is idle and memory is over-provisioned          |
+| `{"cpu": ["all"], "memory": ["all"]}`               | always (no filtering)                               |
 
 **Defaults.** When `resource_scope_settings` is absent, each model applies its own default, so existing experiments
 behave as before:
@@ -88,7 +88,7 @@ warning is logged, as the other values are redundant.
 **Limitations.**
 * Idle detection relies on the CPU idle notification (code 323001) of the model's recommendation.
 * If the current request of a container is not set, the variation equals the full recommended value and the resource is
-  classified as `under_provisioned`.
+  classified as `under-provisioned`.
 
 
 # Response
