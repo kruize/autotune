@@ -63,18 +63,24 @@ final class ResultsExtendedDataStreamParser {
     }
 
     /**
-     * Logs the first fallback in this JVM at WARN, and every fallback at DEBUG.
+     * Logs the first fallback in this JVM at WARN, and later fallbacks at DEBUG.
      * The message is the exception text only; no stack trace.
      */
     static void logFallbackOnce(Exception exception) {
         String reason = exception.toString();
         if (FALLBACK_LOGGED.compareAndSet(false, true)) {
             LOGGER.warn("extended_data stream parse fell back to Gson: {}", reason);
+        } else {
+            LOGGER.debug("extended_data stream parse fell back to Gson: {}", reason);
         }
-        LOGGER.debug("extended_data stream parse fell back to Gson: {}", reason);
     }
 
     /**
+     * Stream-parses {@code kubernetes_objects} from a stored {@code extended_data} row.
+     * Unused fields such as {@code percentile_info} and {@code percentile_results_available}
+     * are skipped on purpose. This path is used only by {@code updateRecommendations};
+     * the list-experiments path does not use this parser.
+     *
      * @return the kubernetes objects, or null when the key is missing or JSON null
      */
     static List<K8sObject> parseKubernetesObjects(String extendedDataJson) {
@@ -225,7 +231,7 @@ final class ResultsExtendedDataStreamParser {
                     sawMetrics = true;
                     break;
                 default:
-                    // results, recommendations, devices, layers
+                    // results, recommendations, containerDeviceList, layerMap
                     reader.skipValue();
                     break;
             }

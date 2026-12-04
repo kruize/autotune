@@ -223,6 +223,46 @@ class ExperimentResultFromExtendedDataJsonTest {
                 .containsKey(AnalyzerConstants.MetricName.acceleratorCoreUsage));
     }
 
+    @Test
+    @DisplayName("an unknown metric key falls back to Gson and is not hydrated")
+    void unknownMetricKeyFallsBackToGsonAndIsNotHydrated() {
+        // The stream parser rejects unknown MetricName keys. Gson parses the
+        // row, but attachContainerInterval then fails on MetricName.valueOf,
+        // so the hydrate path does not return a result.
+        String json = """
+                {"kubernetes_objects":[{"type":"deployment","name":"tfb-qrh-deployment","namespace":"default",
+                "containers":{"tfb-server-0":{"container_name":"tfb-server-0","container_image_name":"kruize/tfb-db:1.15",
+                "metrics":{"notARealMetric":{"name":"notARealMetric",
+                "results":{"aggregation_info":{"avg":0.42,"sum":0.42,"format":"cores"}}}}}}}]}
+                """;
+        assertThrows(ResultsExtendedDataStreamParser.Fallback.class,
+                () -> ResultsExtendedDataStreamParser.parseKubernetesObjects(json));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> DBHelpers.Converters.KruizeObjectConverters
+                        .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+        assertTrue(exception.getMessage().contains("notARealMetric"));
+    }
+
+    @Test
+    @DisplayName("a non-integer count falls back to Gson and is not hydrated")
+    void nonIntegerCountFallsBackToGsonAndIsNotHydrated() {
+        // readNullableCount requires an int. Gson's Integer adapter also
+        // rejects 3.5, so the fallback does not hydrate the row.
+        String json = """
+                {"kubernetes_objects":[{"type":"deployment","name":"tfb-qrh-deployment","namespace":"default",
+                "containers":{"tfb-server-0":{"container_name":"tfb-server-0","container_image_name":"kruize/tfb-db:1.15",
+                "metrics":{"cpuUsage":{"name":"cpuUsage",
+                "results":{"aggregation_info":{"avg":0.42,"sum":0.42,"count":3.5,"format":"cores"}}}}}}}]}
+                """;
+        assertThrows(ResultsExtendedDataStreamParser.Fallback.class,
+                () -> ResultsExtendedDataStreamParser.parseKubernetesObjects(json));
+
+        assertThrows(com.google.gson.JsonSyntaxException.class,
+                () -> DBHelpers.Converters.KruizeObjectConverters
+                        .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+    }
+
     private static ExperimentResultData oldConverter(KruizeResultsEntry stored) {
         List<UpdateResultsAPIObject> apiObjects = DBHelpers.Converters.KruizeObjectConverters
                 .convertResultEntryToUpdateResultsAPIObject(List.of(stored));
