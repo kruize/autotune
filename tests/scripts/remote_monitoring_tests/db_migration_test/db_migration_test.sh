@@ -171,6 +171,8 @@ pushd ${SCALE_TEST} > /dev/null
 	echo "" | tee -a ${LOG}
 	echo "Run scalability test to load 50 exps / 1 day data and update Recommendations after restoring DB with ${kruize_image_current}..." | tee -a ${LOG}
 
+	# Start date of the results loaded with the previous release, used to validate the recommendations upsert
+	reco_upsert_start_date=${initial_start_date}
 	initial_start_date=$(increment_timestamp_by_days $initial_start_date $num_days_of_res)
 	restore_db=true
 	num_days_of_res=1
@@ -180,7 +182,7 @@ pushd ${SCALE_TEST} > /dev/null
 
 	echo "" | tee -a ${LOG}
 	echo "" | tee -a ${LOG}
-popd > /dev/null 
+popd > /dev/null
 
 
 # Validate the recommendations json
@@ -217,6 +219,19 @@ done
 popd > /dev/null
 
 echo "Validating the recommendations...Done" | tee -a ${LOG}
+
+# Validate that updateRecommendations upserts the row written by the previous release instead of adding a new one
+echo "" | tee -a ${LOG}
+echo "Validating the recommendations upsert..." | tee -a ${LOG}
+SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
+echo "python3 validate_reco_upsert.py --server ${SERVER_IP_ADDR} --namespace ${NAMESPACE} --num-exps ${num_exps} --num-clients ${num_clients} --initial-start-date ${reco_upsert_start_date} --interval-hours ${interval_hours} --minutes-jump ${minutes_jump} --api-version ${api_version}" | tee -a ${LOG}
+pushd ${CURRENT_DIR} > /dev/null
+python3 validate_reco_upsert.py --server ${SERVER_IP_ADDR} --namespace ${NAMESPACE} --num-exps ${num_exps} --num-clients ${num_clients} --initial-start-date ${reco_upsert_start_date} --interval-hours ${interval_hours} --minutes-jump ${minutes_jump} --api-version ${api_version} 2>&1 | tee -a ${LOG}
+if [ ${PIPESTATUS[0]} != 0 ]; then
+	failed=1
+fi
+popd > /dev/null
+echo "Validating the recommendations upsert...Done" | tee -a ${LOG}
 
 end_time=$(get_date)
 elapsed_time=$(time_diff "${start_time}" "${end_time}")
