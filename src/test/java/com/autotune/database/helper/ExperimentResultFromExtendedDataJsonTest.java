@@ -15,10 +15,12 @@
  *******************************************************************************/
 package com.autotune.database.helper;
 
+import com.autotune.analyzer.recommendations.utils.RecommendationUtils;
 import com.autotune.analyzer.serviceObjects.UpdateResultsAPIObject;
 import com.autotune.analyzer.utils.AnalyzerConstants;
 import com.autotune.common.data.metrics.AcceleratorMetricMetadata;
 import com.autotune.common.data.metrics.Metric;
+import com.autotune.common.data.metrics.MetricMetadataResults;
 import com.autotune.common.data.metrics.MetricResults;
 import com.autotune.common.data.result.ContainerData;
 import com.autotune.common.data.result.ExperimentResultData;
@@ -261,6 +263,40 @@ class ExperimentResultFromExtendedDataJsonTest {
         assertThrows(com.google.gson.JsonSyntaxException.class,
                 () -> DBHelpers.Converters.KruizeObjectConverters
                         .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+    }
+
+    @Test
+    @DisplayName("jvm_metadata is kept on the stream path")
+    void jvmMetadataIsKeptOnTheStreamPath() {
+        // RecommendationUtils.getJvmMetricMetadataFromFilteredResults reads
+        // version, runtime and vendor from jvmInfo (or jvmInfoTotal) metric
+        // metadata on the interval results map.
+        String json = """
+                {"kubernetes_objects":[{"type":"deployment","name":"tfb-qrh-deployment","namespace":"default",
+                "containers":{"tfb-server-0":{"container_name":"tfb-server-0","container_image_name":"kruize/tfb-db:1.15",
+                "metrics":{"jvmInfo":{"name":"jvmInfo",
+                "results":{"aggregation_info":{"avg":1.0,"sum":1.0,"format":""},
+                "jvm_metadata":{"version":"17.0.9","runtime":"OpenJDK Runtime Environment","vendor":"Eclipse Adoptium"}}}}}}}]}
+                """;
+        // parseKubernetesObjects throws Fallback when the stream path cannot
+        // handle the row. No exception means this row stayed on the stream path.
+        assertNotNull(ResultsExtendedDataStreamParser.parseKubernetesObjects(json));
+
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json);
+        assertNotNull(fromJson);
+        IntervalResults intervalResults = fromJson.getKubernetes_objects().get(0)
+                .getContainerDataMap().get(CONTAINER).getResults().get(END);
+        assertNotNull(intervalResults);
+        assertNotNull(intervalResults.getMetricResultsMap().get(AnalyzerConstants.MetricName.jvmInfo));
+
+        MetricMetadataResults metadata = RecommendationUtils
+                .getJvmMetricMetadataFromFilteredResults(
+                        fromJson.getKubernetes_objects().get(0).getContainerDataMap().get(CONTAINER).getResults());
+        assertNotNull(metadata);
+        assertEquals("17.0.9", metadata.getVersion());
+        assertEquals("OpenJDK Runtime Environment", metadata.getRuntime());
+        assertEquals("Eclipse Adoptium", metadata.getVendor());
     }
 
     private static ExperimentResultData oldConverter(KruizeResultsEntry stored) {
