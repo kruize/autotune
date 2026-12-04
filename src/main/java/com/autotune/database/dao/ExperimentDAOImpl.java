@@ -1350,6 +1350,8 @@ public class ExperimentDAOImpl implements ExperimentDAO {
             }
         } catch (Exception e) {
             LOGGER.error("Exception occurred while deleting performance profile {} due to {}", perfProfileName, e.getMessage());
+            validationOutputData.setMessage(e.getMessage());
+            validationOutputData.setErrorCode(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         }
         return validationOutputData;
     }
@@ -1434,6 +1436,8 @@ public class ExperimentDAOImpl implements ExperimentDAO {
             }
         } catch (Exception e) {
             LOGGER.error("Not able to delete experiment {} due to {}", experimentName, e.getMessage());
+            validationOutputData.setMessage(e.getMessage());
+            validationOutputData.setErrorCode(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         }
         return validationOutputData;
     }
@@ -1480,6 +1484,8 @@ public class ExperimentDAOImpl implements ExperimentDAO {
             }
         } catch (Exception e) {
             LOGGER.error("Not able to delete experiment {} due to {}", experimentName, e.getMessage());
+            validationOutputData.setMessage(e.getMessage());
+            validationOutputData.setErrorCode(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         }
         return validationOutputData;
     }
