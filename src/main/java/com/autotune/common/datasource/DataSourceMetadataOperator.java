@@ -135,22 +135,19 @@ public class DataSourceMetadataOperator {
      *                       metadata to be deleted.
      */
     public void deleteDataSourceMetadata(DataSourceInfo dataSourceInfo) {
-        try {
-            if (null == dataSourceMetadataInfo) {
-                LOGGER.debug(KruizeConstants.DataSourceConstants.DataSourceMetadataErrorMsgs.DATASOURCE_METADATA_INFO_NOT_AVAILABLE);
-                return;
-            }
-            String dataSourceName = dataSourceInfo.getName();
-            HashMap<String, DataSource> dataSourceHashMap = dataSourceMetadataInfo.getDatasources();
-
-            if (null == dataSourceHashMap || !dataSourceHashMap.containsKey(dataSourceName)) {
-                LOGGER.debug(KruizeConstants.DataSourceConstants.DataSourceMetadataErrorMsgs.DATASOURCE_METADATA_DATASOURCE_NOT_AVAILABLE + "{}", dataSourceName);
-            }
-
-            dataSourceHashMap.remove(dataSourceName);
-        } catch (Exception e) {
-            LOGGER.error(e.getMessage());
+        if (null == dataSourceMetadataInfo) {
+            LOGGER.debug(KruizeConstants.DataSourceConstants.DataSourceMetadataErrorMsgs.DATASOURCE_METADATA_INFO_NOT_AVAILABLE);
+            return;
         }
+        String dataSourceName = dataSourceInfo.getName();
+        HashMap<String, DataSource> dataSourceHashMap = dataSourceMetadataInfo.getDatasources();
+
+        if (null == dataSourceHashMap || !dataSourceHashMap.containsKey(dataSourceName)) {
+            LOGGER.debug(KruizeConstants.DataSourceConstants.DataSourceMetadataErrorMsgs.DATASOURCE_METADATA_DATASOURCE_NOT_AVAILABLE + "{}", dataSourceName);
+            return;
+        }
+
+        dataSourceHashMap.remove(dataSourceName);
     }
 
     /**
