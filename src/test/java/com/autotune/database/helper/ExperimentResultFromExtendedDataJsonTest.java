@@ -17,6 +17,7 @@ package com.autotune.database.helper;
 
 import com.autotune.analyzer.serviceObjects.UpdateResultsAPIObject;
 import com.autotune.analyzer.utils.AnalyzerConstants;
+import com.autotune.common.data.metrics.AcceleratorMetricMetadata;
 import com.autotune.common.data.metrics.Metric;
 import com.autotune.common.data.metrics.MetricResults;
 import com.autotune.common.data.result.ContainerData;
@@ -164,6 +165,62 @@ class ExperimentResultFromExtendedDataJsonTest {
         assertThrows(com.google.gson.JsonSyntaxException.class,
                 () -> DBHelpers.Converters.KruizeObjectConverters
                         .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+    }
+
+    @Test
+    @DisplayName("a non-accelerator metadata type falls back to Gson and still hydrates")
+    void nonAcceleratorMetadataFallsBackToGsonAndHydrates() {
+        // The stream parser only keeps accelerator metadata. Any other type is a
+        // Fallback, and Gson's MetricMetadataAdapter then stores null metadata
+        // while still hydrating the aggregation values.
+        String json = """
+                {"kubernetes_objects":[{"type":"deployment","name":"tfb-qrh-deployment","namespace":"default",
+                "containers":{"tfb-server-0":{"container_name":"tfb-server-0","container_image_name":"kruize/tfb-db:1.15",
+                "metrics":{"cpuUsage":{"name":"cpuUsage",
+                "results":{"aggregation_info":{"avg":0.42,"sum":0.42,"format":"cores"},
+                "metadata":{"type":"unknown-device","accelerator_model_name":"ignored"}}}}}}}]}
+                """;
+        assertThrows(ResultsExtendedDataStreamParser.Fallback.class,
+                () -> ResultsExtendedDataStreamParser.parseKubernetesObjects(json));
+
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json);
+        assertNotNull(fromJson);
+        assertMetric(fromJson, AnalyzerConstants.MetricName.cpuUsage, 0.42, "cores");
+        assertEquals(0.42, metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getAggregationInfoResult().getSum());
+        assertNull(metricAt(fromJson, AnalyzerConstants.MetricName.cpuUsage).getMetadata());
+    }
+
+    @Test
+    @DisplayName("accelerator metadata is kept on the stream path")
+    void acceleratorMetadataIsKeptOnTheStreamPath() {
+        String json = """
+                {"kubernetes_objects":[{"type":"deployment","name":"tfb-qrh-deployment","namespace":"default",
+                "containers":{"tfb-server-0":{"container_name":"tfb-server-0","container_image_name":"kruize/tfb-db:1.15",
+                "metrics":{"acceleratorCoreUsage":{"name":"acceleratorCoreUsage",
+                "results":{"aggregation_info":{"avg":12.0,"max":40.0,"sum":12.0,"format":"cores"},
+                "metadata":{"type":"accelerator","accelerator_model_name":"NVIDIA-A100-SXM4-40GB",
+                "accelerator_profile_name":"3g.20gb","node":"node-1"}}}}}}}]}
+                """;
+        // parseKubernetesObjects throws Fallback when the stream path cannot
+        // handle the row. No exception means this row stayed on the stream path.
+        assertNotNull(ResultsExtendedDataStreamParser.parseKubernetesObjects(json));
+
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json);
+        assertNotNull(fromJson);
+        assertMetric(fromJson, AnalyzerConstants.MetricName.acceleratorCoreUsage, 12.0, "cores");
+        MetricResults metricResults = metricAt(fromJson, AnalyzerConstants.MetricName.acceleratorCoreUsage);
+        assertTrue(metricResults.getMetadata() instanceof AcceleratorMetricMetadata);
+        AcceleratorMetricMetadata metadata = (AcceleratorMetricMetadata) metricResults.getMetadata();
+        assertEquals("NVIDIA-A100-SXM4-40GB", metadata.getModelName());
+        assertEquals("3g.20gb", metadata.getProfileName());
+        assertEquals("node-1", metadata.getNode());
+        IntervalResults intervalResults = fromJson.getKubernetes_objects().get(0)
+                .getContainerDataMap().get(CONTAINER).getResults().get(END);
+        assertNotNull(intervalResults.getAcceleratorMetricResultHashMap());
+        assertTrue(intervalResults.getAcceleratorMetricResultHashMap()
+                .containsKey(AnalyzerConstants.MetricName.acceleratorCoreUsage));
     }
 
     private static ExperimentResultData oldConverter(KruizeResultsEntry stored) {

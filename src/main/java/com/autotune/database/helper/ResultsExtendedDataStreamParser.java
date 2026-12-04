@@ -33,13 +33,9 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.StringReader;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -52,16 +48,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ResultsExtendedDataStreamParser {
     private static final Logger LOGGER = LoggerFactory.getLogger(ResultsExtendedDataStreamParser.class);
     private static final AtomicBoolean FALLBACK_LOGGED = new AtomicBoolean(false);
-
-    /**
-     * Same pattern as {@link com.autotune.analyzer.utils.GsonUTCDateAdapter}.
-     * The kept subgraph has no date fields today. Interval bounds come from the
-     * result row. This formatter is the parser for a date string if one appears
-     * on a kept field.
-     */
-    static final DateTimeFormatter UTC_TIMESTAMP = DateTimeFormatter
-            .ofPattern(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT, Locale.ROOT)
-            .withZone(ZoneOffset.UTC);
 
     private ResultsExtendedDataStreamParser() {
     }
@@ -76,10 +62,16 @@ final class ResultsExtendedDataStreamParser {
         }
     }
 
+    /**
+     * Logs the first fallback in this JVM at WARN, and every fallback at DEBUG.
+     * The message is the exception text only; no stack trace.
+     */
     static void logFallbackOnce(Exception exception) {
+        String reason = exception.toString();
         if (FALLBACK_LOGGED.compareAndSet(false, true)) {
-            LOGGER.debug("extended_data stream parse fell back to Gson: {}", exception.toString());
+            LOGGER.warn("extended_data stream parse fell back to Gson: {}", reason);
         }
+        LOGGER.debug("extended_data stream parse fell back to Gson: {}", reason);
     }
 
     /**
@@ -100,18 +92,6 @@ final class ResultsExtendedDataStreamParser {
             throw fallback;
         } catch (Exception exception) {
             throw new Fallback(exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage(), exception);
-        }
-    }
-
-    /**
-     * Parses a kept date string with {@link #UTC_TIMESTAMP}. A value this rejects
-     * is a {@link Fallback} so the row uses Gson.
-     */
-    static long parseUtcEpochMilli(String text) {
-        try {
-            return Instant.from(UTC_TIMESTAMP.parse(text)).toEpochMilli();
-        } catch (RuntimeException exception) {
-            throw new Fallback("date " + text, exception);
         }
     }
 
