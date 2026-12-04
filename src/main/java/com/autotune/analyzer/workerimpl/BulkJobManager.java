@@ -18,7 +18,9 @@ package com.autotune.analyzer.workerimpl;
 import com.autotune.analyzer.adapters.DeviceDetailsAdapter;
 import com.autotune.analyzer.adapters.RecommendationItemAdapter;
 import com.autotune.analyzer.exceptions.KruizeResponse;
+import com.autotune.analyzer.kruizeObject.ModelSettings;
 import com.autotune.analyzer.kruizeObject.RecommendationSettings;
+import com.autotune.analyzer.kruizeObject.TermSettings;
 import com.autotune.analyzer.metadataProfiles.MetadataProfile;
 import com.autotune.analyzer.metadataProfiles.MetadataProfileCollection;
 import com.autotune.analyzer.serviceObjects.*;
@@ -745,15 +747,12 @@ public class BulkJobManager implements Runnable {
         // Create recommendation settings with threshold
         RecommendationSettings rs = new RecommendationSettings();
         rs.setThreshold(CREATE_EXPERIMENT_CONFIG_BEAN.getThreshold());
-
-        // Pass through model_settings and term_settings from bulk payload if provided
-        if (bulkInput.getModel_settings() != null) {
-            rs.setModelSettings(bulkInput.getModel_settings());
-        }
-        if (bulkInput.getTerm_settings() != null) {
-            rs.setTermSettings(bulkInput.getTerm_settings());
-        }
-
+        ModelSettings modelSettings = new ModelSettings();
+        modelSettings.setModels(Collections.singletonList(KruizeConstants.JSONKeys.STABILITY));
+        rs.setModelSettings(modelSettings);
+        TermSettings termSettings = new TermSettings();
+        termSettings.setTerms(Collections.singletonList(KruizeConstants.JSONKeys.FLEX));
+        rs.setTermSettings(termSettings);
         createExperimentAPIObject.setRecommendationSettings(rs);
         TrialSettings trialSettings = new TrialSettings();
         trialSettings.setMeasurement_durationMinutes(CREATE_EXPERIMENT_CONFIG_BEAN.getMeasurementDurationStr());
