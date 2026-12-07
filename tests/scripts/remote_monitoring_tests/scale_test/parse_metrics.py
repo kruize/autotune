@@ -18,7 +18,6 @@ import csv
 import os
 import argparse
 import re
-import sys
 
 def find_max_exec_time(exec_file):
     # Define the pattern to match
@@ -112,8 +111,6 @@ if csv_file_path:
     print(csv_file_path)
 else:
     print(f"No files found containing '{target_value_to_find}' in '{column_name}' column.")
-    print(f"Expected total_*.csv files in '{directory_path}' but found: {[f for f in os.listdir(directory_path) if f.endswith('.csv')]}")
-    sys.exit(1)
 
 csv_file_path = directory_path + '/' + csv_file_path
 
