@@ -38,11 +38,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests for term/model cross-validation logic in ExperimentValidation.
+ * Unit tests for term/model name validation in ExperimentValidation.
  *
- * Focuses exclusively on the recommendation_settings term↔model rules added
- * for stability and flex. Uses Mockito to stub a KruizeObject so only the
- * validation logic under test is exercised.
+ * Create-experiment only validates allowed term/model names and blank values.
+ * Flex↔stability auto-pairing happens later in RecommendationEngine.pairTermWithModel
+ * and is covered by RecommendationEnginePairTermWithModelTest.
  *
  * Test naming convention: <scenario>_<expectedOutcome>
  * Structure: Given / When / Then
@@ -107,11 +107,11 @@ class ExperimentValidationTermModelTest {
     }
 
     // -------------------------------------------------------------------------
-    // Auto-default: stability-only (no term) → valid
+    // Valid flex / stability name combinations (create-experiment accepts them)
     // -------------------------------------------------------------------------
 
     @Test
-    @DisplayName("stability model with no term → valid (engine auto-defaults to flex)")
+    @DisplayName("stability model with no term → valid at create-experiment")
     void stabilityModelNoTerm_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(null, List.of(KruizeConstants.JSONKeys.STABILITY));
@@ -122,15 +122,11 @@ class ExperimentValidationTermModelTest {
 
         // Then
         assertTrue(result.isSuccess(),
-                "stability-only with no term should be valid — engine defaults to flex");
+                "stability-only with no term should be accepted by create-experiment validation");
     }
 
-    // -------------------------------------------------------------------------
-    // Auto-default: flex-only (no model) → valid
-    // -------------------------------------------------------------------------
-
     @Test
-    @DisplayName("flex term with no model → valid (engine auto-defaults to stability)")
+    @DisplayName("flex term with no model → valid at create-experiment")
     void flexTermNoModel_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(List.of(KruizeConstants.JSONKeys.FLEX), null);
@@ -141,12 +137,8 @@ class ExperimentValidationTermModelTest {
 
         // Then
         assertTrue(result.isSuccess(),
-                "flex-only with no model should be valid — engine defaults to stability");
+                "flex-only with no model should be accepted by create-experiment validation");
     }
-
-    // -------------------------------------------------------------------------
-    // Explicit pairing: stability + flex → valid
-    // -------------------------------------------------------------------------
 
     @Test
     @DisplayName("stability model + flex term explicitly specified → valid")
@@ -162,15 +154,11 @@ class ExperimentValidationTermModelTest {
 
         // Then
         assertTrue(result.isSuccess(),
-                "stability + flex explicit pairing should always be valid");
+                "stability + flex explicit pairing should be valid");
     }
 
-    // -------------------------------------------------------------------------
-    // Mixed stability + cost/perf: no term → valid
-    // -------------------------------------------------------------------------
-
     @Test
-    @DisplayName("stability + cost models with no term → valid (mixed-stability case)")
+    @DisplayName("stability + cost models with no term → valid")
     void stabilityAndCostNoTerm_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(
@@ -183,11 +171,11 @@ class ExperimentValidationTermModelTest {
 
         // Then
         assertTrue(result.isSuccess(),
-                "stability + cost with no term should be valid — engine assigns terms per model");
+                "stability + cost with no term should be accepted by create-experiment validation");
     }
 
     @Test
-    @DisplayName("stability + performance models with no term → valid (mixed-stability case)")
+    @DisplayName("stability + performance models with no term → valid")
     void stabilityAndPerformanceNoTerm_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(
@@ -222,13 +210,9 @@ class ExperimentValidationTermModelTest {
                 "all three models with no term should be valid");
     }
 
-    // -------------------------------------------------------------------------
-    // Error: stability + other models + any term → rejected
-    // -------------------------------------------------------------------------
-
     @Test
-    @DisplayName("stability + cost + flex term → error (mixed models must not have a term)")
-    void stabilityAndCostWithFlexTerm_shouldError() {
+    @DisplayName("stability + cost + flex term → valid (no create-experiment cross-check)")
+    void stabilityAndCostWithFlexTerm_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(
                 List.of(KruizeConstants.JSONKeys.FLEX),
@@ -239,15 +223,13 @@ class ExperimentValidationTermModelTest {
         ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
 
         // Then
-        assertFalse(result.isSuccess());
-        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
-        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED,
-                result.getMessage());
+        assertTrue(result.isSuccess(),
+                "mixed stability models with a term are accepted at create-experiment");
     }
 
     @Test
-    @DisplayName("stability + cost + short term → error")
-    void stabilityAndCostWithShortTerm_shouldError() {
+    @DisplayName("stability + cost + short term → valid")
+    void stabilityAndCostWithShortTerm_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(
                 List.of(KruizeConstants.JSONKeys.SHORT),
@@ -258,19 +240,30 @@ class ExperimentValidationTermModelTest {
         ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
 
         // Then
-        assertFalse(result.isSuccess());
-        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
-        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED,
-                result.getMessage());
+        assertTrue(result.isSuccess(),
+                "stability + cost + short should be accepted at create-experiment");
     }
 
-    // -------------------------------------------------------------------------
-    // Error: flex + other terms + a model → rejected (existing flex rule)
-    // -------------------------------------------------------------------------
+    @Test
+    @DisplayName("stability + performance + medium term → valid")
+    void stabilityAndPerformanceWithTerm_shouldBeValid() {
+        // Given
+        RecommendationSettings settings = buildSettings(
+                List.of(KruizeConstants.JSONKeys.MEDIUM),
+                List.of(KruizeConstants.JSONKeys.STABILITY, KruizeConstants.JSONKeys.PERFORMANCE));
+        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
+
+        // When
+        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
+
+        // Then
+        assertTrue(result.isSuccess(),
+                "stability + performance + medium should be accepted at create-experiment");
+    }
 
     @Test
-    @DisplayName("flex + short terms + stability model → error (flex+other-terms must not have a model)")
-    void flexWithOtherTermsAndModel_shouldError() {
+    @DisplayName("flex + short terms + stability model → valid (no create-experiment cross-check)")
+    void flexWithOtherTermsAndModel_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(
                 List.of(KruizeConstants.JSONKeys.FLEX, KruizeConstants.JSONKeys.SHORT),
@@ -281,18 +274,12 @@ class ExperimentValidationTermModelTest {
         ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
 
         // Then
-        assertFalse(result.isSuccess());
-        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
-        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.FLEX_WITH_OTHER_TERMS_NO_MODEL_ALLOWED,
-                result.getMessage());
+        assertTrue(result.isSuccess(),
+                "flex + other terms with a model are accepted at create-experiment");
     }
 
-    // -------------------------------------------------------------------------
-    // Valid: flex + other terms, no model → valid (existing mixed-flex rule)
-    // -------------------------------------------------------------------------
-
     @Test
-    @DisplayName("flex + short terms with no model → valid (mixed-flex case)")
+    @DisplayName("flex + short terms with no model → valid")
     void flexWithOtherTermsNoModel_shouldBeValid() {
         // Given
         RecommendationSettings settings = buildSettings(
@@ -305,11 +292,33 @@ class ExperimentValidationTermModelTest {
 
         // Then
         assertTrue(result.isSuccess(),
-                "flex + other terms with no model should be valid — engine assigns models per term");
+                "flex + other terms with no model should be valid");
     }
 
+    @Test
+    @DisplayName("flex + short + medium terms with no model → valid")
+    void flexWithMultipleOtherTermsNoModel_shouldBeValid() {
+        // Given
+        RecommendationSettings settings = buildSettings(
+                List.of(KruizeConstants.JSONKeys.FLEX,
+                        KruizeConstants.JSONKeys.SHORT,
+                        KruizeConstants.JSONKeys.MEDIUM),
+                null);
+        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
+
+        // When
+        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
+
+        // Then
+        assertTrue(result.isSuccess(),
+                "flex + short + medium with no model should be valid");
+    }
+
+    // Case-sensitivity coverage is tracked separately in
+    // https://github.com/kruize/autotune/issues/2171
+
     // -------------------------------------------------------------------------
-    // Error: invalid term name
+    // Error: invalid / blank names
     // -------------------------------------------------------------------------
 
     @Test
@@ -329,10 +338,6 @@ class ExperimentValidationTermModelTest {
                 result.getMessage());
     }
 
-    // -------------------------------------------------------------------------
-    // Error: invalid model name
-    // -------------------------------------------------------------------------
-
     @Test
     @DisplayName("unrecognised model name → error")
     void invalidModelName_shouldError() {
@@ -349,56 +354,6 @@ class ExperimentValidationTermModelTest {
         assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.INVALID_MODEL_NAME,
                 result.getMessage());
     }
-
-    // -------------------------------------------------------------------------
-    // Error: stability + performance + any term → rejected
-    // -------------------------------------------------------------------------
-
-    @Test
-    @DisplayName("stability + performance + medium term → error")
-    void stabilityAndPerformanceWithTerm_shouldError() {
-        // Given
-        RecommendationSettings settings = buildSettings(
-                List.of(KruizeConstants.JSONKeys.MEDIUM),
-                List.of(KruizeConstants.JSONKeys.STABILITY, KruizeConstants.JSONKeys.PERFORMANCE));
-        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
-
-        // When
-        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
-
-        // Then
-        assertFalse(result.isSuccess());
-        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
-        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED,
-                result.getMessage());
-    }
-
-    // -------------------------------------------------------------------------
-    // Positive: flex + multiple other terms, no model → valid
-    // -------------------------------------------------------------------------
-
-    @Test
-    @DisplayName("flex + short + medium terms with no model → valid")
-    void flexWithMultipleOtherTermsNoModel_shouldBeValid() {
-        // Given
-        RecommendationSettings settings = buildSettings(
-                List.of(KruizeConstants.JSONKeys.FLEX,
-                        KruizeConstants.JSONKeys.SHORT,
-                        KruizeConstants.JSONKeys.MEDIUM),
-                null);
-        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
-
-        // When
-        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
-
-        // Then
-        assertTrue(result.isSuccess(),
-                "flex + short + medium with no model should be valid — engine assigns models per term");
-    }
-
-    // -------------------------------------------------------------------------
-    // Error: blank term value → rejected
-    // -------------------------------------------------------------------------
 
     @Test
     @DisplayName("blank term value → error")
@@ -417,9 +372,22 @@ class ExperimentValidationTermModelTest {
                 result.getMessage());
     }
 
-    // -------------------------------------------------------------------------
-    // Error: blank model value → rejected
-    // -------------------------------------------------------------------------
+    @Test
+    @DisplayName("whitespace-only term value → error")
+    void whitespaceTermValue_shouldError() {
+        // Given
+        RecommendationSettings settings = buildSettings(List.of("   "), null);
+        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
+
+        // When
+        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
+
+        // Then
+        assertFalse(result.isSuccess());
+        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
+        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.EMPTY_NOT_ALLOWED,
+                result.getMessage());
+    }
 
     @Test
     @DisplayName("blank model value → error")
