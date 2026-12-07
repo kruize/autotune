@@ -746,12 +746,15 @@ public class BulkJobManager implements Runnable {
         RecommendationSettings rs = new RecommendationSettings();
         rs.setThreshold(CREATE_EXPERIMENT_CONFIG_BEAN.getThreshold());
 
-        // Pass through model_settings and term_settings from bulk payload if provided
+        // Pass through model_settings, term_settings and resource_scope_settings from bulk payload if provided
         if (bulkInput.getModel_settings() != null) {
             rs.setModelSettings(bulkInput.getModel_settings());
         }
         if (bulkInput.getTerm_settings() != null) {
             rs.setTermSettings(bulkInput.getTerm_settings());
+        }
+        if (bulkInput.getResource_scope_settings() != null) {
+            rs.setResourceScopeSettings(bulkInput.getResource_scope_settings());
         }
 
         createExperimentAPIObject.setRecommendationSettings(rs);
@@ -809,6 +812,9 @@ public class BulkJobManager implements Runnable {
         }
         if (this.bulkInput.getTerm_settings() != null) {
             rs.setTermSettings(this.bulkInput.getTerm_settings());
+        }
+        if (this.bulkInput.getResource_scope_settings() != null) {
+            rs.setResourceScopeSettings(this.bulkInput.getResource_scope_settings());
         }
         createExperimentAPIObject.setRecommendationSettings(rs);
 
