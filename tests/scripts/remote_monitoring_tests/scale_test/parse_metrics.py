@@ -103,6 +103,10 @@ target_value_to_find = args.r
 print(f"Directory path - {directory_path}")
 print(f"Results count - {target_value_to_find}")
 
+if not os.path.isdir(directory_path):
+    print(f"ERROR: Results directory '{directory_path}' does not exist. Metrics collection may have failed - check scale_logs for errors.")
+    sys.exit(1)
+
 column_name = 'kruize_results'
 
 csv_file_path = find_file_with_value(directory_path, column_name, target_value_to_find)
