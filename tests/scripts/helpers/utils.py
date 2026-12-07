@@ -163,8 +163,6 @@ TUNABLE_NULL_STEP_MSG = "Validation failed: ERROR: Tunable: Tunable '%s' has nul
 # Term / Model validation error messages (flex + stability)
 INVALID_TERM_NAME = "Term name is not supported. Use short, medium, long or flex term."
 INVALID_MODEL_NAME = "Model name is not supported. Use cost, performance or stability."
-FLEX_WITH_OTHER_TERMS_NO_MODEL_ALLOWED = "When combining flex with other terms (short/medium/long), no model should be specified. Remove the model or use a single term with its required model."
-STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED = "When combining stability with other models (cost/performance), no term should be specified. Remove the term setting or use stability alone with the flex term."
 EMPTY_NOT_ALLOWED = "Empty term or model value."
 
 

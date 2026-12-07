@@ -640,9 +640,8 @@ def test_flex_stability_reco_term_model_routing(
 @pytest.mark.sanity
 def test_mixed_flex_short_routes_models_per_term(cluster_type):
     """
-    flex + short (no model) → mixed-flex case:
-    flex_term gets stability, short_term gets cost/perf.
-    Both term keys and all model keys must appear in the recommendation with correct per-term routing.
+    flex + short (no model) does not auto-pair (size must be 1).
+    Both terms keep the default cost + performance models; stability is not injected.
     """
     test_name = "mixed_flex_short"
     exp_name  = f"flex-stab-reco-{test_name}"
@@ -689,20 +688,19 @@ def test_mixed_flex_short_routes_models_per_term(cluster_type):
         assert FLEX_TERM in terms_found,  f"flex_term missing, got: {terms_found}"
         assert SHORT_TERM in terms_found, f"short_term missing, got: {terms_found}"
 
-        # Per-term model isolation: flex_term must only have stability
-        flex_models = models_by_term.get(FLEX_TERM, set())
-        assert "stability" in flex_models, f"stability missing under flex_term: {flex_models}"
-        assert "cost" not in flex_models, f"cost unexpectedly found under flex_term: {flex_models}"
-        assert "performance" not in flex_models, f"performance unexpectedly found under flex_term: {flex_models}"
-
-        # Per-term model isolation: short_term must have cost/perf and NOT stability
-        short_models = models_by_term.get(SHORT_TERM, set())
-        assert "stability" not in short_models, f"stability unexpectedly found under short_term: {short_models}"
-        assert "cost" in short_models or "performance" in short_models, f"cost/perf missing under short_term: {short_models}"
+        # No auto-pairing: both terms get default cost/performance, not stability
+        for term_name in (FLEX_TERM, SHORT_TERM):
+            term_models = models_by_term.get(term_name, set())
+            assert "stability" not in term_models, \
+                f"stability unexpectedly found under {term_name}: {term_models}"
+            assert "cost" in term_models or "performance" in term_models, \
+                f"cost/perf missing under {term_name}: {term_models}"
 
         # Notification codes
         assert _CODE_FLEX_TERM_AVAILABLE in codes_found,  f"code 111104 missing, got: {codes_found}"
         assert _CODE_SHORT_TERM_AVAILABLE in codes_found, f"code 111101 missing, got: {codes_found}"
+        assert _CODE_STABILITY_AVAILABLE not in codes_found, \
+            f"stability code 112105 unexpectedly found: {codes_found}"
     finally:
         response = delete_experiment(input_json_file, rm=False)
         print("delete exp = ", response.status_code)

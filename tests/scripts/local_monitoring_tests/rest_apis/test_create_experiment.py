@@ -342,6 +342,17 @@ def _flex_setup(cluster_type, experiment_name, terms, models):
     ("flex_short_no_model",              ["flex", "short"],                     None),
     ("flex_short_medium_no_model",       ["flex", "short", "medium"],           None),
     ("flex_all_terms_no_model",          ["flex", "short", "medium", "long"],   None),
+    # Mixed combinations are accepted at create-experiment time (name checks only;
+    # flex↔stability auto-pairing happens later in RecommendationEngine).
+    ("flex_short_with_stability",        ["flex", "short"],                     ["stability"]),
+    ("flex_medium_with_cost",            ["flex", "medium"],                    ["cost"]),
+    ("flex_long_with_performance",       ["flex", "long"],                      ["performance"]),
+    ("flex_short_medium_with_stability", ["flex", "short", "medium"],           ["stability"]),
+    ("stability_cost_with_flex_term",    ["flex"],                              ["stability", "cost"]),
+    ("stability_cost_with_short_term",   ["short"],                             ["stability", "cost"]),
+    ("stability_perf_with_medium_term",  ["medium"],                            ["stability", "performance"]),
+    ("stability_cost_perf_with_long_term", ["long"],                            ["stability", "cost", "performance"]),
+    ("stability_cost_perf_with_flex_term", ["flex"],                            ["stability", "cost", "performance"]),
     ("short_no_model",                   ["short"],                             None),
     ("medium_no_model",                  ["medium"],                            None),
     ("long_no_model",                    ["long"],                              None),
@@ -369,33 +380,6 @@ def test_create_exp_valid_term_model(test_name, terms, models, cluster_type):
 
 @pytest.mark.negative
 @pytest.mark.parametrize("test_name, terms, models, expected_error", [
-    ("flex_short_with_stability",
-     ["flex", "short"], ["stability"],
-     FLEX_WITH_OTHER_TERMS_NO_MODEL_ALLOWED),
-    ("flex_medium_with_cost",
-     ["flex", "medium"], ["cost"],
-     FLEX_WITH_OTHER_TERMS_NO_MODEL_ALLOWED),
-    ("flex_long_with_performance",
-     ["flex", "long"], ["performance"],
-     FLEX_WITH_OTHER_TERMS_NO_MODEL_ALLOWED),
-    ("flex_short_medium_with_stability",
-     ["flex", "short", "medium"], ["stability"],
-     FLEX_WITH_OTHER_TERMS_NO_MODEL_ALLOWED),
-    ("stability_cost_with_flex_term",
-     ["flex"], ["stability", "cost"],
-     STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED),
-    ("stability_cost_with_short_term",
-     ["short"], ["stability", "cost"],
-     STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED),
-    ("stability_perf_with_medium_term",
-     ["medium"], ["stability", "performance"],
-     STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED),
-    ("stability_cost_perf_with_long_term",
-     ["long"], ["stability", "cost", "performance"],
-     STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED),
-    ("stability_cost_perf_with_flex_term",
-     ["flex"], ["stability", "cost", "performance"],
-     STABILITY_WITH_OTHER_MODELS_NO_TERM_ALLOWED),
     ("invalid_term_name",
      ["quarterly"], None,
      INVALID_TERM_NAME),
@@ -416,7 +400,7 @@ def test_create_exp_valid_term_model(test_name, terms, models, cluster_type):
      EMPTY_NOT_ALLOWED),
 ])
 def test_create_exp_invalid_term_model(test_name, terms, models, expected_error, cluster_type):
-    """Invalid term/model combinations must be rejected with HTTP 400 and the exact error message."""
+    """Invalid term/model names and blank values must be rejected with HTTP 400."""
     exp_name = f"flex-stab-invalid-{test_name}"
     tmp_file = _flex_setup(cluster_type, exp_name, terms, models)
     try:
