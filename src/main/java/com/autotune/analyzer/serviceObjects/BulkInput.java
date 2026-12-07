@@ -16,6 +16,7 @@
 package com.autotune.analyzer.serviceObjects;
 
 import com.autotune.analyzer.kruizeObject.ModelSettings;
+import com.autotune.analyzer.kruizeObject.ResourceScopeSettings;
 import com.autotune.analyzer.kruizeObject.TermSettings;
 import com.autotune.analyzer.utils.AnalyzerConstants;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -54,6 +55,12 @@ public class BulkInput {
     private TermSettings term_settings;
 
     /**
+     * Optional resource scope settings to filter recommendations by CPU/memory provisioning state.
+     * If not provided, the model default applies (all/all for cost and performance).
+     */
+    private ResourceScopeSettings resource_scope_settings;
+
+    /**
      * Experiment types to create in this bulk job (e.g. CONTAINER, NAMESPACE).
      * If provided, only experiments of the specified type(s) will be created.
      * If not provided or empty, defaults to container experiments.
@@ -77,7 +84,7 @@ public class BulkInput {
     public boolean isEmpty() {
         return (filter == null && time_range == null && measurement_duration == null && metadata_profile == null
                 && datasource == null && cluster_name == null && model_settings == null && term_settings == null
-                && experiment_types == null);
+                && resource_scope_settings == null && experiment_types == null);
     }
 
     public TimeRange getTime_range() {
@@ -144,6 +151,13 @@ public class BulkInput {
         this.term_settings = term_settings;
     }
 
+    public ResourceScopeSettings getResource_scope_settings() {
+        return resource_scope_settings;
+    }
+
+    public void setResource_scope_settings(ResourceScopeSettings resource_scope_settings) {
+        this.resource_scope_settings = resource_scope_settings;
+    }
 
     public List<AnalyzerConstants.ExperimentType> getExperiment_types() {
         return experiment_types;
