@@ -42,8 +42,8 @@ public class RecommendationConstants {
      * IDLE applies to CPU only. ALL matches any state (disables filtering for that resource).
      */
     public enum RecommendationScope {
-        UNDER_PROVISIONED("under_provisioned"),
-        OVER_PROVISIONED("over_provisioned"),
+        UNDER_PROVISIONED("under-provisioned"),
+        OVER_PROVISIONED("over-provisioned"),
         OPTIMISED("optimised"),
         IDLE("idle"),
         ALL("all");
@@ -55,8 +55,6 @@ public class RecommendationConstants {
                 VALUE_MAP.put(scope.value, scope);
                 VALUE_MAP.put(scope.name().toLowerCase(Locale.ROOT), scope);
             }
-            // American spelling alias
-            VALUE_MAP.put("optimized", OPTIMISED);
         }
 
         private final String value;
@@ -76,7 +74,7 @@ public class RecommendationConstants {
             if (text == null || text.trim().isEmpty()) {
                 return null;
             }
-            return VALUE_MAP.get(text.trim().toLowerCase(Locale.ROOT).replace("-", "_"));
+            return VALUE_MAP.get(text.trim().toLowerCase(Locale.ROOT).replace("_", "-"));
         }
 
         /**

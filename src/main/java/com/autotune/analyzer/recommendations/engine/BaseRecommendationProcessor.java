@@ -17,9 +17,13 @@
 package com.autotune.analyzer.recommendations.engine;
 
 import com.autotune.analyzer.kruizeObject.RecommendationSettings;
+import com.autotune.analyzer.kruizeObject.ResourceScopeSettings;
 import com.autotune.analyzer.recommendations.Config;
 import com.autotune.analyzer.recommendations.RecommendationConfigItem;
 import com.autotune.analyzer.recommendations.RecommendationConstants;
+import com.autotune.analyzer.recommendations.RecommendationConstants.RecommendationScope;
+import com.autotune.analyzer.recommendations.model.RecommendationModel;
+import com.autotune.analyzer.recommendations.objects.MappedRecommendationForModel;
 import com.autotune.analyzer.utils.AnalyzerConstants;
 import com.autotune.analyzer.utils.AnalyzerErrorConstants;
 import org.slf4j.Logger;
@@ -27,6 +31,7 @@ import org.slf4j.LoggerFactory;
 
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -187,6 +192,73 @@ public abstract class BaseRecommendationProcessor {
         }
 
         return new CurrentConfigValues(currentCPURequest, currentCPULimit, currentMemRequest, currentMemLimit);
+    }
+
+    /**
+     * Classifies a resource into its elementary scope state from its requests variation.
+     * Precondition: variation.amount has already been threshold-snapped by RecommendationEngine,
+     * so 0.0 means within threshold.
+     *
+     * @param variationItem the requests variation of the resource, may be null
+     * @param isIdle        true if the resource is idle (CPU only)
+     */
+    protected RecommendationScope classifyResource(RecommendationConfigItem variationItem, boolean isIdle) {
+        if (isIdle) return RecommendationScope.IDLE;
+        if (null == variationItem || null == variationItem.getAmount()) return RecommendationScope.OPTIMISED;
+        double amount = variationItem.getAmount();
+        if (amount > 0.0) return RecommendationScope.UNDER_PROVISIONED;
+        if (amount < 0.0) return RecommendationScope.OVER_PROVISIONED;
+        return RecommendationScope.OPTIMISED;
+    }
+
+    /**
+     * Resolves the effective scopes: the user-provided resource_scope_settings if present, else the model default.
+     * Call once per model, outside the per-recommendation work.
+     * <p>
+     * The user-provided lists are re-parsed into a fresh object rather than trusting the parsed sets on the stored
+     * one, because Gson bypasses setters and an experiment reloaded from the DB has unparsed (null) sets.
+     */
+    protected ResourceScopeSettings resolveEffectiveScopes(RecommendationSettings settings, RecommendationModel model) {
+        if (null != settings && null != settings.getResourceScopeSettings()) {
+            ResourceScopeSettings userScopes = settings.getResourceScopeSettings();
+            ResourceScopeSettings effective = new ResourceScopeSettings(userScopes.getCpu(), userScopes.getMemory());
+            effective.parse();
+            return effective;
+        }
+        return model.getDefaultResourceScopeSettings();
+    }
+
+    /**
+     * Returns true if the recommendation does NOT satisfy the effective scopes and should be dropped.
+     * Per-resource AND logic: every constrained resource must match. A null set means the key was absent.
+     * i.e. unconstrained, and always passes. Each resource is classified only when its scope requires checking.
+     */
+    protected boolean isOutOfScope(MappedRecommendationForModel rec, ResourceScopeSettings effectiveScopes) {
+        EnumSet<RecommendationScope> cpuScopes = effectiveScopes.getParsedCpuScopes();
+        EnumSet<RecommendationScope> memScopes = effectiveScopes.getParsedMemoryScopes();
+
+        boolean cpuAll = null == cpuScopes || cpuScopes.contains(RecommendationScope.ALL);
+        boolean memAll = null == memScopes || memScopes.contains(RecommendationScope.ALL);
+        if (cpuAll && memAll) return false;
+
+        Map<AnalyzerConstants.RecommendationItem, RecommendationConfigItem> requests =
+                (null != rec.getVariation() && null != rec.getVariation().getRequests())
+                        ? rec.getVariation().getRequests() : null;
+
+        if (!cpuAll) {
+            boolean isCpuIdle = null != rec.getNotificationHashMap()
+                    && (rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_IDLE)
+                    || rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_ZERO));
+            RecommendationConfigItem cpuVariation = (null != requests) ? requests.get(AnalyzerConstants.RecommendationItem.CPU) : null;
+            if (!cpuScopes.contains(classifyResource(cpuVariation, isCpuIdle))) return true;
+        }
+
+        if (!memAll) {
+            RecommendationConfigItem memVariation = (null != requests) ? requests.get(AnalyzerConstants.RecommendationItem.MEMORY) : null;
+            return !memScopes.contains(classifyResource(memVariation, false));
+        }
+
+        return false;
     }
 
     /**
