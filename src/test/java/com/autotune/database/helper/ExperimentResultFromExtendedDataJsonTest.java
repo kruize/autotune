@@ -28,7 +28,9 @@ import com.autotune.common.data.result.IntervalResults;
 import com.autotune.common.data.result.NamespaceData;
 import com.autotune.common.k8sObjects.K8sObject;
 import com.autotune.database.table.KruizeResultsEntry;
+import com.autotune.utils.MetricsConfig;
 import com.google.gson.Gson;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -36,8 +38,15 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -297,6 +306,182 @@ class ExperimentResultFromExtendedDataJsonTest {
         assertEquals("17.0.9", metadata.getVersion());
         assertEquals("OpenJDK Runtime Environment", metadata.getRuntime());
         assertEquals("Eclipse Adoptium", metadata.getVendor());
+    }
+
+    @AfterEach
+    void resetFallbackWarnRateLimit() {
+        ResultsExtendedDataStreamParser.resetWarnRateLimit();
+    }
+
+    private static double fallbackCount(String reason) {
+        return MetricsConfig.streamParserFallbackCounter(reason).count();
+    }
+
+    private static double[] fallbackCounts() {
+        return MetricsConfig.STREAM_PARSER_FALLBACK_REASONS.stream()
+                .mapToDouble(ExperimentResultFromExtendedDataJsonTest::fallbackCount).toArray();
+    }
+
+    /** Asserts that exactly one reason counter went up by one since {@code before}. */
+    private static void assertOnlyReasonIncremented(double[] before, String expectedReason) {
+        double[] after = fallbackCounts();
+        for (int i = 0; i < after.length; i++) {
+            String reason = MetricsConfig.STREAM_PARSER_FALLBACK_REASONS.get(i);
+            assertEquals(reason.equals(expectedReason) ? before[i] + 1 : before[i], after[i], "counter for " + reason);
+        }
+    }
+
+    private static String cpuUsageJson(String containerNameValue, String aggregationInfo, String extraResults) {
+        return """
+                {"kubernetes_objects":[{"type":"deployment","name":"tfb-qrh-deployment","namespace":"default",
+                "containers":{"tfb-server-0":{"container_name":%s,"container_image_name":"kruize/tfb-db:1.15",
+                "metrics":{"cpuUsage":{"name":"cpuUsage",
+                "results":{"aggregation_info":%s%s}}}}}}]}
+                """.formatted(containerNameValue, aggregationInfo, extraResults);
+    }
+
+    @Test
+    @DisplayName("an unknown metric key increments the unknown_metric counter once")
+    void unknownMetricKeyIncrementsUnknownMetricCounter() {
+        String json = cpuUsageJson("\"tfb-server-0\"", "{\"avg\":0.42,\"sum\":0.42,\"format\":\"cores\"}", "")
+                .replace("\"cpuUsage\"", "\"notARealMetric\"");
+        double[] before = fallbackCounts();
+        assertThrows(IllegalArgumentException.class, () -> DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+        assertOnlyReasonIncremented(before, "unknown_metric");
+    }
+
+    @Test
+    @DisplayName("an unsupported metadata type increments the unsupported_metadata counter once")
+    void unsupportedMetadataIncrementsUnsupportedMetadataCounter() {
+        String json = cpuUsageJson("\"tfb-server-0\"", "{\"avg\":0.42,\"sum\":0.42,\"format\":\"cores\"}",
+                ",\"metadata\":{\"type\":\"unknown-device\"}");
+        double[] before = fallbackCounts();
+        assertNotNull(DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+        assertOnlyReasonIncremented(before, "unsupported_metadata");
+    }
+
+    @Test
+    @DisplayName("a non-integer count increments the invalid_number counter once")
+    void nonIntegerCountIncrementsInvalidNumberCounter() {
+        String json = cpuUsageJson("\"tfb-server-0\"", "{\"avg\":0.42,\"count\":3.5,\"format\":\"cores\"}", "");
+        double[] before = fallbackCounts();
+        assertThrows(com.google.gson.JsonSyntaxException.class, () -> DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+        assertOnlyReasonIncremented(before, "invalid_number");
+    }
+
+    @Test
+    @DisplayName("a quoted aggregation number increments invalid_number and Gson still hydrates it")
+    void quotedAggregationNumberIncrementsInvalidNumberCounter() {
+        String json = cpuUsageJson("\"tfb-server-0\"", "{\"avg\":\"0.42\",\"sum\":0.42,\"format\":\"cores\"}", "");
+        double[] before = fallbackCounts();
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json);
+        assertNotNull(fromJson);
+        assertMetric(fromJson, AnalyzerConstants.MetricName.cpuUsage, 0.42, "cores");
+        assertOnlyReasonIncremented(before, "invalid_number");
+    }
+
+    @Test
+    @DisplayName("an unexpected kubernetes_objects shape increments the unexpected_shape counter once")
+    void unexpectedShapeIncrementsUnexpectedShapeCounter() {
+        String json = "{\"kubernetes_objects\":{\"not\":\"an-array\"}}";
+        double[] before = fallbackCounts();
+        assertThrows(com.google.gson.JsonSyntaxException.class, () -> DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json));
+        assertOnlyReasonIncremented(before, "unexpected_shape");
+    }
+
+    @Test
+    @DisplayName("a non-Fallback exception inside the parser is parser_error and still falls back to Gson")
+    void unexpectedParserExceptionIsParserErrorAndFallsBackToGson() {
+        // JsonReader.nextString() throws IllegalStateException for a boolean token. That is not a
+        // deliberate Fallback. Gson's String adapter accepts a boolean, so the row still hydrates.
+        String json = cpuUsageJson("true", "{\"avg\":0.42,\"sum\":0.42,\"format\":\"cores\"}", "");
+        ResultsExtendedDataStreamParser.Fallback fallback = assertThrows(ResultsExtendedDataStreamParser.Fallback.class,
+                () -> ResultsExtendedDataStreamParser.parseKubernetesObjects(json));
+        assertEquals(ResultsExtendedDataStreamParser.Reason.PARSER_ERROR, fallback.reason());
+        assertTrue(fallback.getCause() instanceof IllegalStateException);
+
+        double[] before = fallbackCounts();
+        ExperimentResultData fromJson = DBHelpers.Converters.KruizeObjectConverters
+                .experimentResultFromExtendedDataJson(EXPERIMENT, CLUSTER, "v2.0", START, END, json);
+        assertNotNull(fromJson);
+        assertMetric(fromJson, AnalyzerConstants.MetricName.cpuUsage, 0.42, "cores");
+        assertEquals("true", fromJson.getKubernetes_objects().get(0).getContainerDataMap().get(CONTAINER).getContainer_name());
+        assertOnlyReasonIncremented(before, "parser_error");
+    }
+
+    @Test
+    @DisplayName("a bare NullPointerException is counted as parser_error")
+    void nullPointerExceptionIsCountedAsParserError() {
+        double[] before = fallbackCounts();
+        ResultsExtendedDataStreamParser.recordFallback(new NullPointerException("boom"), EXPERIMENT, END);
+        assertOnlyReasonIncremented(before, "parser_error");
+    }
+
+    @Test
+    @DisplayName("reason tags are a fixed set and an unknown reason maps to parser_error")
+    void reasonTagsAreFixedAndBounded() {
+        assertEquals(5, MetricsConfig.STREAM_PARSER_FALLBACK_REASONS.size());
+        for (ResultsExtendedDataStreamParser.Reason reason : ResultsExtendedDataStreamParser.Reason.values()) {
+            assertTrue(MetricsConfig.STREAM_PARSER_FALLBACK_REASONS.contains(reason.tagValue()));
+        }
+        assertEquals(MetricsConfig.streamParserFallbackCounter("parser_error").getId(),
+                MetricsConfig.streamParserFallbackCounter("raw message: /some/path 123").getId());
+        assertEquals(5, MetricsConfig.meterRegistry().find(MetricsConfig.STREAM_PARSER_FALLBACK_METRIC).counters().size());
+    }
+
+    @Test
+    @DisplayName("only one fallback WARN is logged per interval, using an injected clock")
+    void warnIsRateLimitedPerInterval() {
+        AtomicLong now = new AtomicLong(1_000_000_000L);
+        ResultsExtendedDataStreamParser.resetWarnRateLimit();
+        ResultsExtendedDataStreamParser.nanoClock = now::get;
+        long interval = TimeUnit.MINUTES.toNanos(ResultsExtendedDataStreamParser.WARN_INTERVAL_MINUTES);
+        ResultsExtendedDataStreamParser.Fallback fallback = new ResultsExtendedDataStreamParser.Fallback("x");
+
+        assertTrue(ResultsExtendedDataStreamParser.recordFallback(fallback, EXPERIMENT, END), "first fallback warns");
+        assertFalse(ResultsExtendedDataStreamParser.recordFallback(fallback, EXPERIMENT, END), "same instant is DEBUG");
+        now.addAndGet(interval - 1);
+        assertFalse(ResultsExtendedDataStreamParser.recordFallback(fallback, EXPERIMENT, END), "just inside the interval is DEBUG");
+        now.addAndGet(1);
+        assertTrue(ResultsExtendedDataStreamParser.recordFallback(fallback, EXPERIMENT, END), "interval elapsed warns again");
+        now.addAndGet(1);
+        assertFalse(ResultsExtendedDataStreamParser.recordFallback(fallback, EXPERIMENT, END), "window restarts after a WARN");
+    }
+
+    @Test
+    @DisplayName("concurrent fallbacks in the same instant produce exactly one WARN")
+    void concurrentFallbacksWarnOnce() throws Exception {
+        ResultsExtendedDataStreamParser.resetWarnRateLimit();
+        ResultsExtendedDataStreamParser.nanoClock = () -> 5_000_000_000L;
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        AtomicInteger warned = new AtomicInteger();
+        try {
+            for (int i = 0; i < threads; i++) {
+                pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    if (ResultsExtendedDataStreamParser.recordFallback(
+                            new ResultsExtendedDataStreamParser.Fallback("x"), EXPERIMENT, END)) {
+                        warned.incrementAndGet();
+                    }
+                    return null;
+                });
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            go.countDown();
+        } finally {
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+        }
+        assertEquals(1, warned.get());
     }
 
     private static ExperimentResultData oldConverter(KruizeResultsEntry stored) {

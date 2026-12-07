@@ -26,6 +26,7 @@ import com.autotune.common.data.result.ContainerData;
 import com.autotune.common.data.result.NamespaceData;
 import com.autotune.common.k8sObjects.K8sObject;
 import com.autotune.utils.KruizeConstants;
+import com.autotune.utils.MetricsConfig;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import org.slf4j.Logger;
@@ -33,10 +34,13 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  * Walks {@code kruize_results.extended_data} once and builds only the objects
@@ -47,32 +51,102 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class ResultsExtendedDataStreamParser {
     private static final Logger LOGGER = LoggerFactory.getLogger(ResultsExtendedDataStreamParser.class);
-    private static final AtomicBoolean FALLBACK_LOGGED = new AtomicBoolean(false);
+    /** At most one WARN per this interval; other fallbacks are logged at DEBUG. */
+    static final long WARN_INTERVAL_MINUTES = 10;
+    private static final long WARN_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(WARN_INTERVAL_MINUTES);
+    private static final long NEVER_WARNED = Long.MIN_VALUE;
+    private static final AtomicLong LAST_WARN_NANOS = new AtomicLong(NEVER_WARNED);
+    /** Monotonic clock for the WARN rate limit. Tests replace it; see {@link #resetWarnRateLimit()}. */
+    static volatile LongSupplier nanoClock = System::nanoTime;
 
     private ResultsExtendedDataStreamParser() {
     }
 
+    /**
+     * Why a row fell back to Gson. The tag value is a fixed string, never an exception message.
+     */
+    enum Reason {
+        UNEXPECTED_SHAPE(MetricsConfig.STREAM_PARSER_FALLBACK_REASON_UNEXPECTED_SHAPE),
+        UNKNOWN_METRIC(MetricsConfig.STREAM_PARSER_FALLBACK_REASON_UNKNOWN_METRIC),
+        UNSUPPORTED_METADATA(MetricsConfig.STREAM_PARSER_FALLBACK_REASON_UNSUPPORTED_METADATA),
+        INVALID_NUMBER(MetricsConfig.STREAM_PARSER_FALLBACK_REASON_INVALID_NUMBER),
+        PARSER_ERROR(MetricsConfig.STREAM_PARSER_FALLBACK_REASON_PARSER_ERROR);
+
+        private final String tagValue;
+
+        Reason(String tagValue) {
+            this.tagValue = tagValue;
+        }
+
+        String tagValue() {
+            return tagValue;
+        }
+    }
+
     static final class Fallback extends RuntimeException {
+        private final Reason reason;
+
         Fallback(String message) {
-            super(message);
+            this(Reason.UNEXPECTED_SHAPE, message, null);
         }
 
         Fallback(String message, Throwable cause) {
+            this(Reason.UNEXPECTED_SHAPE, message, cause);
+        }
+
+        Fallback(Reason reason, String message) {
+            this(reason, message, null);
+        }
+
+        Fallback(Reason reason, String message, Throwable cause) {
             super(message, cause);
+            this.reason = reason;
+        }
+
+        Reason reason() {
+            return reason;
         }
     }
 
     /**
-     * Logs the first fallback in this JVM at WARN, and later fallbacks at DEBUG.
-     * The message is the exception text only; no stack trace.
+     * Counts every fallback in {@code kruizeDBStreamParserFallback{reason=...}}, logs at most one WARN per
+     * {@value #WARN_INTERVAL_MINUTES} minutes and logs the others at DEBUG. The log has the experiment name,
+     * the interval end time and the exception text; there is no stack trace.
+     * Anything that is not a deliberate {@link Fallback} is counted as {@code parser_error}.
+     *
+     * @return true when this call logged the WARN
      */
-    static void logFallbackOnce(Exception exception) {
-        String reason = exception.toString();
-        if (FALLBACK_LOGGED.compareAndSet(false, true)) {
-            LOGGER.warn("extended_data stream parse fell back to Gson: {}", reason);
-        } else {
-            LOGGER.debug("extended_data stream parse fell back to Gson: {}", reason);
+    static boolean recordFallback(RuntimeException exception, String experimentName, Timestamp intervalEndTime) {
+        Reason reason = exception instanceof Fallback fallback ? fallback.reason() : Reason.PARSER_ERROR;
+        MetricsConfig.streamParserFallbackCounter(reason.tagValue()).increment();
+        if (shouldWarn(nanoClock.getAsLong())) {
+            LOGGER.warn("extended_data stream parse fell back to Gson: reason={}, experiment={}, interval_end_time={}, cause={}"
+                            + " (further fallbacks within {} minutes are logged at DEBUG; see {})",
+                    reason.tagValue(), experimentName, intervalEndTime, exception, WARN_INTERVAL_MINUTES,
+                    MetricsConfig.STREAM_PARSER_FALLBACK_METRIC);
+            return true;
         }
+        LOGGER.debug("extended_data stream parse fell back to Gson: reason={}, experiment={}, interval_end_time={}, cause={}",
+                reason.tagValue(), experimentName, intervalEndTime, exception);
+        return false;
+    }
+
+    private static boolean shouldWarn(long nowNanos) {
+        while (true) {
+            long last = LAST_WARN_NANOS.get();
+            if (last != NEVER_WARNED && nowNanos - last < WARN_INTERVAL_NANOS) {
+                return false;
+            }
+            if (LAST_WARN_NANOS.compareAndSet(last, nowNanos)) {
+                return true;
+            }
+        }
+    }
+
+    /** Test hook: forget the last WARN time and use the real clock again. */
+    static void resetWarnRateLimit() {
+        LAST_WARN_NANOS.set(NEVER_WARNED);
+        nanoClock = System::nanoTime;
     }
 
     /**
@@ -97,7 +171,10 @@ final class ResultsExtendedDataStreamParser {
         } catch (Fallback fallback) {
             throw fallback;
         } catch (Exception exception) {
-            throw new Fallback(exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage(), exception);
+            // IOException is bad JSON text from the reader. Any other exception (NPE,
+            // IllegalStateException, ...) is not a deliberate Fallback, so it is a parser_error.
+            Reason reason = exception instanceof IOException ? Reason.UNEXPECTED_SHAPE : Reason.PARSER_ERROR;
+            throw new Fallback(reason, exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage(), exception);
         }
     }
 
@@ -311,7 +388,7 @@ final class ResultsExtendedDataStreamParser {
             try {
                 metricName = AnalyzerConstants.MetricName.valueOf(key);
             } catch (IllegalArgumentException exception) {
-                throw new Fallback("metric " + key, exception);
+                throw new Fallback(Reason.UNKNOWN_METRIC, "metric " + key, exception);
             }
             metrics.put(metricName, readMetric(reader));
         }
@@ -481,7 +558,7 @@ final class ResultsExtendedDataStreamParser {
         if (type == null || type.equalsIgnoreCase(AnalyzerConstants.DeviceType.ACCELERATOR.toString())) {
             return new AcceleratorMetricMetadata(modelName, profileName, node);
         }
-        throw new Fallback("metadata type " + type);
+        throw new Fallback(Reason.UNSUPPORTED_METADATA, "metadata type " + type);
     }
 
     private static MetricMetadataResults readJvmMetadata(JsonReader reader) throws IOException {
@@ -534,7 +611,7 @@ final class ResultsExtendedDataStreamParser {
             return null;
         }
         if (token != JsonToken.NUMBER) {
-            throw new Fallback("aggregation number is " + token);
+            throw new Fallback(Reason.INVALID_NUMBER, "aggregation number is " + token);
         }
         return reader.nextDouble();
     }
@@ -546,12 +623,12 @@ final class ResultsExtendedDataStreamParser {
             return null;
         }
         if (token != JsonToken.NUMBER) {
-            throw new Fallback("count is " + token);
+            throw new Fallback(Reason.INVALID_NUMBER, "count is " + token);
         }
         try {
             return reader.nextInt();
         } catch (NumberFormatException exception) {
-            throw new Fallback("count", exception);
+            throw new Fallback(Reason.INVALID_NUMBER, "count", exception);
         }
     }
 }

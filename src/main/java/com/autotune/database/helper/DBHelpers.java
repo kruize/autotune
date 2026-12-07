@@ -549,7 +549,7 @@ public class DBHelpers {
                 try {
                     kubernetesObjects = ResultsExtendedDataStreamParser.parseKubernetesObjects(extendedDataJson);
                 } catch (RuntimeException exception) {
-                    ResultsExtendedDataStreamParser.logFallbackOnce(exception);
+                    ResultsExtendedDataStreamParser.recordFallback(exception, experimentName, intervalEndTime);
                     return experimentResultFromExtendedDataJsonWithGson(experimentName, clusterName, version,
                             intervalStartTime, intervalEndTime, extendedDataJson);
                 }

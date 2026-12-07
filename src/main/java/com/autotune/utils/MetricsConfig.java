@@ -12,6 +12,9 @@ import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import io.prometheus.metrics.model.registry.PrometheusRegistry;
 
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class MetricsConfig {
@@ -51,6 +54,25 @@ public class MetricsConfig {
     public String DB_METRIC_DESC = "Time taken for KruizeDB methods";
     public String METHOD_METRIC_DESC = "Time taken for Kruize methods";
     public static final AtomicInteger activeJobs = new AtomicInteger(0);
+
+    /**
+     * Counts rows where the extended_data stream parser fell back to Gson, tagged by a small fixed
+     * set of {@code reason} values. Raw exception messages are never used as tag values.
+     */
+    public static final String STREAM_PARSER_FALLBACK_METRIC = "kruizeDBStreamParserFallback";
+    public static final String STREAM_PARSER_FALLBACK_METRIC_DESC = "Number of kruize_results extended_data rows where the stream parser fell back to Gson";
+    public static final String STREAM_PARSER_FALLBACK_REASON_UNEXPECTED_SHAPE = "unexpected_shape";
+    public static final String STREAM_PARSER_FALLBACK_REASON_UNKNOWN_METRIC = "unknown_metric";
+    public static final String STREAM_PARSER_FALLBACK_REASON_UNSUPPORTED_METADATA = "unsupported_metadata";
+    public static final String STREAM_PARSER_FALLBACK_REASON_INVALID_NUMBER = "invalid_number";
+    public static final String STREAM_PARSER_FALLBACK_REASON_PARSER_ERROR = "parser_error";
+    public static final List<String> STREAM_PARSER_FALLBACK_REASONS = List.of(
+            STREAM_PARSER_FALLBACK_REASON_UNEXPECTED_SHAPE,
+            STREAM_PARSER_FALLBACK_REASON_UNKNOWN_METRIC,
+            STREAM_PARSER_FALLBACK_REASON_UNSUPPORTED_METADATA,
+            STREAM_PARSER_FALLBACK_REASON_INVALID_NUMBER,
+            STREAM_PARSER_FALLBACK_REASON_PARSER_ERROR);
+    private static final Map<String, Counter> STREAM_PARSER_FALLBACK_COUNTERS = new ConcurrentHashMap<>();
     public static Gauge.Builder timerBBulkRunJobs;
 
     private MetricsConfig() {
@@ -117,9 +139,30 @@ public class MetricsConfig {
         timerBPOSTRecommendations = Timer.builder("kruizeAPI").description(API_METRIC_DESC).tag("api", "recommendations").tag("method", "POST");
         timerBGETRecommendations = Timer.builder("kruizeAPI").description(API_METRIC_DESC).tag("api", "recommendations").tag("method", "GET");
 
+        // Register every reason up front so each series exists at 0 before the first fallback.
+        for (String reason : STREAM_PARSER_FALLBACK_REASONS) {
+            STREAM_PARSER_FALLBACK_COUNTERS.put(reason, Counter.builder(STREAM_PARSER_FALLBACK_METRIC)
+                    .description(STREAM_PARSER_FALLBACK_METRIC_DESC)
+                    .tag("reason", reason)
+                    .register(meterRegistry));
+        }
+
         new ProcessorMetrics().bindTo(meterRegistry);
         new JvmGcMetrics().bindTo(meterRegistry);
         new JvmMemoryMetrics().bindTo(meterRegistry);
+    }
+
+    /**
+     * Returns the stream parser fallback counter for {@code reason}. A value outside
+     * {@link #STREAM_PARSER_FALLBACK_REASONS} is counted as {@code parser_error}, so the tag
+     * cardinality stays fixed. Counters are registered once in the constructor, so no shared
+     * builder is mutated by concurrent callers.
+     */
+    public static Counter streamParserFallbackCounter(String reason) {
+        meterRegistry();
+        String tagValue = STREAM_PARSER_FALLBACK_REASONS.contains(reason)
+                ? reason : STREAM_PARSER_FALLBACK_REASON_PARSER_ERROR;
+        return STREAM_PARSER_FALLBACK_COUNTERS.get(tagValue);
     }
 
     public static PrometheusMeterRegistry meterRegistry() {
