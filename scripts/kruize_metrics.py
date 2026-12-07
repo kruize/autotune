@@ -156,8 +156,8 @@ queries_map_total = {
         "kruizedb_cpu_max": "max(sum(rate(container_cpu_usage_seconds_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'",container=\"kruize-db\"}[6h])))",
         "kruizedb_network_receive_bytes": "sum(container_network_receive_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"})",
         "kruizedb_network_transmit_bytes": "sum(container_network_transmit_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"})",
-        "kruizedb_fs_reads_bytes": "sum(container_fs_reads_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'",container=\"kruize-db\"})",
-        "kruizedb_fs_writes_bytes": "sum(container_fs_writes_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'",container=\"kruize-db\"})",
+        "kruizedb_fs_reads_bytes": "sum(container_fs_reads_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"})",
+        "kruizedb_fs_writes_bytes": "sum(container_fs_writes_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"})",
         "kruize_memory": "(sum(container_memory_working_set_bytes{pod=~"'"kruize-[^-]*-[^-]*$"'",container=\"kruize\"}))",
         "kruize_cpu_max": "max(sum(rate(container_cpu_usage_seconds_total{pod=~"'"kruize-[^-]*-[^-]*$"'",container=\"kruize\"}[6h])))",
         "updateRecommendations_notifications_total": "sum((KruizeNotifications_total{api=\"updateRecommendations\",application=\"Kruize\"}))"
@@ -464,8 +464,8 @@ def main(argv):
             "kruizedb_cpu_max": "max(sum(rate(container_cpu_usage_seconds_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'",container=\"kruize-db\"}"f"[{time_duration}])))",
             "kruizedb_network_receive_bytes": "sum(increase(container_network_receive_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"}"f"[{time_duration}]))",
             "kruizedb_network_transmit_bytes": "sum(increase(container_network_transmit_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"}"f"[{time_duration}]))",
-            "kruizedb_fs_reads_bytes": "sum(increase(container_fs_reads_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'",container=\"kruize-db\"}"f"[{time_duration}]))",
-            "kruizedb_fs_writes_bytes": "sum(increase(container_fs_writes_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'",container=\"kruize-db\"}"f"[{time_duration}]))",
+            "kruizedb_fs_reads_bytes": "sum(increase(container_fs_reads_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"}"f"[{time_duration}]))",
+            "kruizedb_fs_writes_bytes": "sum(increase(container_fs_writes_bytes_total{pod=~"'"kruize-db-deployment-[^-]*-[^-]*$"'"}"f"[{time_duration}]))",
             "kruize_memory": "(sum(container_memory_working_set_bytes{pod=~"'"kruize-[^-]*-[^-]*$"'",container=\"kruize\"}))",
             "kruize_cpu_max": "max(sum(rate(container_cpu_usage_seconds_total{pod=~"'"kruize-[^-]*-[^-]*$"'",container=\"kruize\"}"f"[{time_duration}])))",
             "updateRecommendations_notifications_total": "sum((KruizeNotifications_total{api=\"updateRecommendations\",application=\"Kruize\"}))"
