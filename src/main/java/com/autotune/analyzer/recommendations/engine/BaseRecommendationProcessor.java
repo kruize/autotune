@@ -229,35 +229,36 @@ public abstract class BaseRecommendationProcessor {
     }
 
     /**
-     * Returns true if the recommendation satisfies the effective scopes.
-     * Per-resource AND logic: every constrained resource must match. A null set means the key was absent,
-     * i.e. unconstrained, and always passes.
-     * <p>
-     * The idle state is read from the model's own notifications (NOTICE_CPU_RECORDS_ARE_IDLE or
-     * NOTICE_CPU_RECORDS_ARE_ZERO), where the engine adds it; it is not present in the term level notifications.
+     * Returns true if the recommendation does NOT satisfy the effective scopes and should be dropped.
+     * Per-resource AND logic: every constrained resource must match. A null set means the key was absent.
+     * i.e. unconstrained, and always passes. Each resource is classified only when its scope requires checking.
      */
-    protected boolean isRecommendationInScope(MappedRecommendationForModel rec, ResourceScopeSettings effectiveScopes) {
+    protected boolean isOutOfScope(MappedRecommendationForModel rec, ResourceScopeSettings effectiveScopes) {
         EnumSet<RecommendationScope> cpuScopes = effectiveScopes.getParsedCpuScopes();
         EnumSet<RecommendationScope> memScopes = effectiveScopes.getParsedMemoryScopes();
 
         boolean cpuAll = null == cpuScopes || cpuScopes.contains(RecommendationScope.ALL);
         boolean memAll = null == memScopes || memScopes.contains(RecommendationScope.ALL);
-        if (cpuAll && memAll) return true; // fast path, nothing to filter
+        if (cpuAll && memAll) return false;
 
-        boolean isCpuIdle = null != rec.getNotificationHashMap()
-                && (rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_IDLE)
-                || rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_ZERO));
+        Map<AnalyzerConstants.RecommendationItem, RecommendationConfigItem> requests =
+                (null != rec.getVariation() && null != rec.getVariation().getRequests())
+                        ? rec.getVariation().getRequests() : null;
 
-        RecommendationScope cpuState = RecommendationScope.OPTIMISED;
-        RecommendationScope memState = RecommendationScope.OPTIMISED;
-        if (null != rec.getVariation() && null != rec.getVariation().getRequests()) {
-            cpuState = classifyResource(rec.getVariation().getRequests().get(AnalyzerConstants.RecommendationItem.CPU), isCpuIdle);
-            memState = classifyResource(rec.getVariation().getRequests().get(AnalyzerConstants.RecommendationItem.MEMORY), false);
-        } else if (isCpuIdle) {
-            cpuState = RecommendationScope.IDLE;
+        if (!cpuAll) {
+            boolean isCpuIdle = null != rec.getNotificationHashMap()
+                    && (rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_IDLE)
+                    || rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_ZERO));
+            RecommendationConfigItem cpuVariation = (null != requests) ? requests.get(AnalyzerConstants.RecommendationItem.CPU) : null;
+            if (!cpuScopes.contains(classifyResource(cpuVariation, isCpuIdle))) return true;
         }
 
-        return (cpuAll || cpuScopes.contains(cpuState)) && (memAll || memScopes.contains(memState));
+        if (!memAll) {
+            RecommendationConfigItem memVariation = (null != requests) ? requests.get(AnalyzerConstants.RecommendationItem.MEMORY) : null;
+            return !memScopes.contains(classifyResource(memVariation, false));
+        }
+
+        return false;
     }
 
     /**

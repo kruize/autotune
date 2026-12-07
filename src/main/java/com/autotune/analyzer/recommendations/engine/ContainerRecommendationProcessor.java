@@ -226,7 +226,7 @@ public final class ContainerRecommendationProcessor extends BaseRecommendationPr
                     // Note: if every model of every term is dropped, recommendationAvailable stays false and the caller
                     // reports INFO_NOT_ENOUGH_DATA, as no recommendation is available for the requested scope.
                     ResourceScopeSettings effectiveScopes = resolveEffectiveScopes(kruizeObject.getRecommendation_settings(), model);
-                    if (!isRecommendationInScope(mappedRecommendationForModel, effectiveScopes)) {
+                    if (isOutOfScope(mappedRecommendationForModel, effectiveScopes)) {
                         LOGGER.debug("[{}] {} recommendation for model {} is outside the resource scope, skipping",
                                 kruizeObject.getExperimentName(), recommendationTerm, model.getModelName());
                         continue;

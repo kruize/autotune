@@ -187,7 +187,7 @@ public final class NamespaceRecommendationProcessor extends BaseRecommendationPr
                     // Note: if every model is dropped for every term, the namespace recommendation is reported as
                     // not available, as no recommendation exists for the requested scope.
                     ResourceScopeSettings effectiveScopes = resolveEffectiveScopes(kruizeObject.getRecommendation_settings(), model);
-                    if (!isRecommendationInScope(mappedRecommendationForModel, effectiveScopes)) {
+                    if (isOutOfScope(mappedRecommendationForModel, effectiveScopes)) {
                         LOGGER.debug("[{}] {} namespace recommendation for model {} is outside the resource scope, skipping",
                                 kruizeObject.getExperimentName(), recommendationTerm, model.getModelName());
                         continue;

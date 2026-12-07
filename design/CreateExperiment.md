@@ -53,7 +53,7 @@ list of the provisioning states for which a recommendation is kept.
 | `cpu`    | `under-provisioned`, `over-provisioned`, `optimised`, `idle`, `all` | `idle` means CPU usage below 1 millicore        |
 | `memory` | `under-provisioned`, `over-provisioned`, `optimised`, `all`         | Memory has no idle state, so `idle` is rejected |
 
-Values are case-insensitive. `optimized` is accepted as an alias for `optimised`.
+Values are case-insensitive.
 
 **How a state is decided.** The state comes from the variation of the recommended *requests* against the current
 requests (limits are derived from requests and are not used). A variation within the experiment's `threshold` counts as
