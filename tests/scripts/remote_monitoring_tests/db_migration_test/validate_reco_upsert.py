@@ -31,7 +31,9 @@ import time
 import requests
 
 BACKFILL_DAYS = 2
+LONG_TERM_THRESHOLD_DAYS = 8
 RESULTS_CHUNK_SIZE = 48
+EXPECTED_TERMS = {"short_term", "medium_term", "long_term"}
 
 
 def kubectl_psql(namespace, query):
@@ -146,6 +148,30 @@ def call_update_recommendations(server, experiment_name, interval_end_time, api_
     return requests.post(url, timeout=(60, 60))
 
 
+def get_recommendation_terms(server, experiment_name, interval_end_time, api_version):
+    """Fetch recommendation at T via API and return the set of available terms."""
+    end_str = interval_end_time.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    if api_version == "v1":
+        url = f"http://{server}/kruize/api/v1/recommendations?experiment_name={experiment_name}&monitoring_end_time={end_str}"
+    else:
+        url = f"http://{server}/listRecommendations?experiment_name={experiment_name}&monitoring_end_time={end_str}"
+    resp = requests.get(url, timeout=(60, 60))
+    if resp.status_code != 200:
+        return set()
+    reco_json = resp.json()
+    terms = set()
+    try:
+        containers = reco_json[0]["kubernetes_objects"][0]["containers"]
+        for container in containers:
+            data = container["recommendations"]["data"]
+            for ts, ts_data in data.items():
+                for term_name in ts_data.get("recommendation_terms", {}):
+                    terms.add(term_name)
+    except (KeyError, IndexError, TypeError):
+        pass
+    return terms
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--server", required=True)
@@ -160,7 +186,9 @@ def main():
 
     failed = 0
     initial_start = datetime.datetime.strptime(args.initial_start_date, '%Y-%m-%dT%H:%M:%S.%fZ')
-    T = initial_start + datetime.timedelta(hours=args.interval_hours)
+    # T is chosen so that after backfilling BACKFILL_DAYS before initial_start,
+    # the total data span (backfill + existing) reaches the long-term threshold.
+    T = initial_start + datetime.timedelta(days=LONG_TERM_THRESHOLD_DAYS - BACKFILL_DAYS)
     T_iso = T.strftime('%Y-%m-%dT%H:%M:%S.000Z')
 
     experiment_names = []
@@ -247,6 +275,17 @@ def main():
             print(f"  PASS: extended_data updated for {exp_name} (len {before['data_len']} -> {after['data_len']})")
         elif after["data_len"] == before["data_len"]:
             print(f"  INFO: extended_data length unchanged for {exp_name} (len={after['data_len']})")
+
+    # validate all 3 terms are present via API for a sample experiment
+    print("\n  Validating recommendation terms via API ...")
+    sample_exp = experiment_names[0]
+    terms = get_recommendation_terms(args.server, sample_exp, T, args.api_version)
+    missing = EXPECTED_TERMS - terms
+    if not missing:
+        print(f"  PASS: all 3 terms present for {sample_exp}: {sorted(terms)}")
+    else:
+        print(f"  FAIL: missing terms for {sample_exp}: {sorted(missing)} (found: {sorted(terms)})")
+        failed += 1
 
     print("")
     if failed == 0:
