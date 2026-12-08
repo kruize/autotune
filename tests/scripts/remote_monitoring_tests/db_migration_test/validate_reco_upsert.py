@@ -149,12 +149,12 @@ def call_update_recommendations(server, experiment_name, interval_end_time, api_
 
 
 def get_recommendation_terms(server, experiment_name, interval_end_time, api_version):
-    """Fetch recommendations via API and return the set of terms present at T."""
+    """Fetch recommendation at T via API and return the set of available terms."""
     end_str = interval_end_time.strftime('%Y-%m-%dT%H:%M:%S.000Z')
     if api_version == "v1":
-        url = f"http://{server}/kruize/api/v1/recommendations?experiment_name={experiment_name}&rm=true"
+        url = f"http://{server}/kruize/api/v1/recommendations?experiment_name={experiment_name}&monitoring_end_time={end_str}&rm=true"
     else:
-        url = f"http://{server}/listRecommendations?experiment_name={experiment_name}&rm=true"
+        url = f"http://{server}/listRecommendations?experiment_name={experiment_name}&monitoring_end_time={end_str}&rm=true"
     resp = requests.get(url, timeout=(60, 60))
     if resp.status_code != 200:
         print(f"    API returned {resp.status_code}: {resp.text[:200]}")
@@ -165,8 +165,8 @@ def get_recommendation_terms(server, experiment_name, interval_end_time, api_ver
         containers = reco_json[0]["kubernetes_objects"][0]["containers"]
         for container in containers:
             data = container["recommendations"]["data"]
-            if end_str in data:
-                for term_name in data[end_str].get("recommendation_terms", {}):
+            for ts, ts_data in data.items():
+                for term_name in ts_data.get("recommendation_terms", {}):
                     terms.add(term_name)
     except (KeyError, IndexError, TypeError) as e:
         print(f"    Error parsing response: {e}")
