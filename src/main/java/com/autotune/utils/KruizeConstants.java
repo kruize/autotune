@@ -691,6 +691,17 @@ public class KruizeConstants {
     }
 
     /**
+     * This class contains Constants for the security related HTTP response headers
+     */
+    public static final class SecurityHeaders {
+        public static final String X_CONTENT_TYPE_OPTIONS = "X-Content-Type-Options";
+        public static final String NOSNIFF = "nosniff";
+
+        private SecurityHeaders() {
+        }
+    }
+
+    /**
      * This class contains Constants used for CORS
      */
     public static class CORSConstants {
