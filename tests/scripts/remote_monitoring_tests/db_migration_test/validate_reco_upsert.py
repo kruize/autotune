@@ -148,8 +148,9 @@ def call_update_recommendations(server, experiment_name, interval_end_time, api_
     return requests.post(url, timeout=(60, 60))
 
 
-def get_recommendation_terms(server, experiment_name, interval_end_time, api_version):
-    """Fetch recommendation at T via API and return the set of available terms."""
+def validate_recommendation_terms(server, experiment_name, interval_end_time, api_version):
+    """Fetch recommendation at T via API and validate that all 3 terms have
+    recommendation engine values with valid CPU/memory amounts and formats."""
     end_str = interval_end_time.strftime('%Y-%m-%dT%H:%M:%S.000Z')
     if api_version == "v1":
         url = f"http://{server}/kruize/api/v1/recommendations?experiment_name={experiment_name}&monitoring_end_time={end_str}&rm=true"
@@ -157,20 +158,40 @@ def get_recommendation_terms(server, experiment_name, interval_end_time, api_ver
         url = f"http://{server}/listRecommendations?experiment_name={experiment_name}&monitoring_end_time={end_str}&rm=true"
     resp = requests.get(url, timeout=(60, 60))
     if resp.status_code != 200:
-        print(f"    API returned {resp.status_code}: {resp.text[:200]}")
-        return set()
+        return [], [f"API returned {resp.status_code}: {resp.text[:200]}"]
+
     reco_json = resp.json()
-    terms = set()
+    errors = []
+    terms_found = set()
     try:
         containers = reco_json[0]["kubernetes_objects"][0]["containers"]
         for container in containers:
+            cname = container["container_name"]
             data = container["recommendations"]["data"]
             for ts, ts_data in data.items():
-                for term_name in ts_data.get("recommendation_terms", {}):
-                    terms.add(term_name)
+                reco_terms = ts_data.get("recommendation_terms", {})
+                for term_name, term_data in reco_terms.items():
+                    terms_found.add(term_name)
+                    engines = term_data.get("recommendation_engines", {})
+                    if not engines:
+                        errors.append(f"{cname}/{term_name}: no recommendation_engines")
+                        continue
+                    for engine_name, engine_data in engines.items():
+                        config = engine_data.get("config", {})
+                        if api_version == "v1" and "resources" in config:
+                            config.update(config.pop("resources"))
+                        for usage in ("requests", "limits"):
+                            if usage not in config:
+                                continue
+                            mem = config[usage].get("memory", {})
+                            if mem.get("amount", 0) <= 0:
+                                errors.append(f"{cname}/{term_name}/{engine_name}: {usage} memory amount is {mem.get('amount')}")
+                            if mem.get("format") != "MiB":
+                                errors.append(f"{cname}/{term_name}/{engine_name}: {usage} memory format is {mem.get('format')}")
     except (KeyError, IndexError, TypeError) as e:
-        print(f"    Error parsing response: {e}")
-    return terms
+        errors.append(f"Error parsing response: {e}")
+
+    return sorted(terms_found), errors
 
 
 def main():
@@ -277,16 +298,23 @@ def main():
         elif after["data_len"] == before["data_len"]:
             print(f"  INFO: extended_data length unchanged for {exp_name} (len={after['data_len']})")
 
-    # validate all 3 terms are present via API for a sample experiment
-    print("\n  Validating recommendation terms via API ...")
+    # validate all 3 terms with actual recommendation values via API
+    print("\n  Validating recommendation terms and values via API ...")
     sample_exp = experiment_names[0]
-    terms = get_recommendation_terms(args.server, sample_exp, T, args.api_version)
-    missing = EXPECTED_TERMS - terms
+    terms_found, val_errors = validate_recommendation_terms(
+        args.server, sample_exp, T, args.api_version)
+    missing = EXPECTED_TERMS - set(terms_found)
     if not missing:
-        print(f"  PASS: all 3 terms present for {sample_exp}: {sorted(terms)}")
+        print(f"  PASS: all 3 terms present for {sample_exp}: {terms_found}")
     else:
-        print(f"  FAIL: missing terms for {sample_exp}: {sorted(missing)} (found: {sorted(terms)})")
+        print(f"  FAIL: missing terms for {sample_exp}: {sorted(missing)} (found: {terms_found})")
         failed += 1
+    if not val_errors:
+        print(f"  PASS: recommendation values valid for {sample_exp}")
+    else:
+        for err in val_errors:
+            print(f"  FAIL: {sample_exp}: {err}")
+        failed += len(val_errors)
 
     print("")
     if failed == 0:
