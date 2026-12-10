@@ -235,7 +235,8 @@ validate_datasource_clusters() {
 	local python_output
 
 	if [ "$cluster_type" == "openshift" ]; then
-		datasource_url=$($kubectl_cmd get route kruize -o jsonpath='http://{.spec.host}')/datasources
+		local scheme="${KRUIZE_SCHEME:-http}"
+		datasource_url=$($kubectl_cmd get route kruize -o jsonpath="${scheme}://{.spec.host}")/datasources
 	else
 		local node_port
 		local node_ip
