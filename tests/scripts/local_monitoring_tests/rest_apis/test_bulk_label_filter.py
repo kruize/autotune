@@ -420,7 +420,17 @@ def test_namespace_union_equals_sum_of_singles(bulk_label_filter_setup, caplog):
     namespaces = sorted(list({wl[0] for wl in workloads}))
     if len(namespaces) < 2:
         pytest.skip("Need at least two active namespaces to validate namespace union")
-    ns1, ns2 = namespaces[0], namespaces[1]
+    # Find two namespaces that actually have experiments
+    active = []
+    for ns in namespaces:
+        count = experiment_count(label_filter_payload(include={"namespace": [ns]}))
+        if count > 0:
+            active.append((ns, count))
+        if len(active) == 2:
+            break
+    if len(active) < 2:
+        pytest.skip("Need at least two namespaces with active experiments")
+    ns1, ns2 = active[0][0], active[1][0]
     with caplog.at_level(logging.INFO):
         both = experiment_count(label_filter_payload(include={"namespace": [ns1, ns2]}))
         only1 = experiment_count(label_filter_payload(include={"namespace": [ns1]}))
