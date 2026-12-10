@@ -158,6 +158,9 @@ if __name__ == "__main__":
     # Create experiment and post results
     start_time = time.time()
     for i in range(1, expcount + 1):
+        createExp_elapsed_time = 0.0
+        bulkDataPost_elapsed_time = 0.0
+        updateRec_elapsed_time = 0.0
         try:
             successfulCnt = 0
             experiment_name = "%s_%s" % (expnameprfix, i)
@@ -168,7 +171,7 @@ if __name__ == "__main__":
             createExp_start_time = time.time()
             print(f"calling POST API {createExpURL}")
             response = requests.post(createExpURL, data=create_json_payload, headers=headers, timeout=timeout)
-            createExp_elapsed_time = time.time() -createExp_start_time
+            createExp_elapsed_time = time.time() - createExp_start_time
             j = 0
             if args.startdate:
                 data['interval_end_time'] = args.startdate

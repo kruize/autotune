@@ -76,6 +76,13 @@ def compute_max_avg(csv_file, column_name):
     return max_value, avg_value
 
 
+def format_bytes(value_bytes):
+    gb = value_bytes / (1024 * 1024 * 1024)
+    if gb >= 1:
+        return f"{round(gb, 2)} GB"
+    mb = value_bytes / (1024 * 1024)
+    return f"{round(mb, 2)} MB"
+
 def find_file_with_value(directory, column_name, target_value):
     matching_file = ""
 
@@ -102,6 +109,10 @@ target_value_to_find = args.r
 
 print(f"Directory path - {directory_path}")
 print(f"Results count - {target_value_to_find}")
+
+if not os.path.isdir(directory_path):
+    print(f"ERROR: Results directory '{directory_path}' does not exist. Metrics collection may have failed - check scale_logs for errors.")
+    sys.exit(1)
 
 column_name = 'kruize_results'
 
@@ -172,17 +183,92 @@ else:
 
 column_name_to_parse = 'kruize_memory'
 max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
-max_val = round(max_val/1024/1024/1024, 2)
 if max_val is not None:
+    max_val = round(max_val/1024/1024/1024, 2)
     print(f"Kruize memory Max value: {max_val} GB")
 else:
     print(f"No valid values found in the specified column - {column_name_to_parse}")
 
 column_name_to_parse = 'kruize_cpu_max'
 max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
-max_val = round(max_val, 2)
 if max_val is not None:
+    max_val = round(max_val, 2)
     print(f"Kruize cpu Max value: {max_val}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruize_network_receive_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"Kruize network received Max value: {format_bytes(max_val)}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruize_network_transmit_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"Kruize network transmitted Max value: {format_bytes(max_val)}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruize_fs_reads_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"Kruize disk reads Max value: {format_bytes(max_val)}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruize_fs_writes_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"Kruize disk writes Max value: {format_bytes(max_val)}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+print("")
+print("--- Kruize DB Resource Usage ---")
+
+column_name_to_parse = 'kruizedb_memory'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    max_val = round(max_val/1024/1024/1024, 2)
+    print(f"KruizeDB memory Max value: {max_val} GB")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruizedb_cpu_max'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    max_val = round(max_val, 2)
+    print(f"KruizeDB cpu Max value: {max_val}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruizedb_network_receive_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"KruizeDB network received Max value: {format_bytes(max_val)}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruizedb_network_transmit_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"KruizeDB network transmitted Max value: {format_bytes(max_val)}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruizedb_fs_reads_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"KruizeDB disk reads Max value: {format_bytes(max_val)}")
+else:
+    print(f"No valid values found in the specified column - {column_name_to_parse}")
+
+column_name_to_parse = 'kruizedb_fs_writes_bytes'
+max_val, avg_val = compute_max_avg(csv_file_path, column_name_to_parse)
+if max_val is not None:
+    print(f"KruizeDB disk writes Max value: {format_bytes(max_val)}")
 else:
     print(f"No valid values found in the specified column - {column_name_to_parse}")
 
