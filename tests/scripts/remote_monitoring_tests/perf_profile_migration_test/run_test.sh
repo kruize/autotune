@@ -206,23 +206,30 @@ if [ ${kruize_setup} == true ]; then
 fi
 
 if [ -z "${SERVER_IP_ADDR}" ]; then
-	oc expose svc/kruize -n ${NAMESPACE}
-
-	SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
+	scheme="${KRUIZE_SCHEME:-http}"
+	if [ "${scheme}" == "https" ]; then
+		oc create route edge kruize --service=kruize -n ${NAMESPACE} 2>/dev/null || true
+		SERVER_IP_ADDR=$(oc get route kruize -n ${NAMESPACE} -o jsonpath='{.spec.host}')
+	else
+		oc expose svc/kruize -n ${NAMESPACE} 2>/dev/null || true
+		SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
+	fi
+	oc annotate route kruize -n ${NAMESPACE} --overwrite haproxy.router.openshift.io/timeout=300s 2>/dev/null || true
 	port=0
 	echo "SERVER_IP_ADDR = ${SERVER_IP_ADDR} " | tee -a ${LOG}
 fi
 
+scheme="${KRUIZE_SCHEME:-http}"
 if [ ${kruize_setup} == true ]; then
 	old_perf_profile="../json_files/resource_optimization_openshift_v2.json"
 	# Create perf profile using the provided json
 	create_performance_profile ${old_perf_profile}
-	curl -s "http://${SERVER_IP_ADDR}/listPerformanceProfiles" | jq > ${LOG_DIR}/listperf_profile_old.json
+	curl -s "${scheme}://${SERVER_IP_ADDR}/listPerformanceProfiles" | jq > ${LOG_DIR}/listperf_profile_old.json
 else
 	new_perf_profile="${KRUIZE_REPO_PATH}/manifests/autotune/performance-profiles/resource_optimization_openshift.json"
 	# Update perf profile using the provided json
 	update_performance_profile ${new_perf_profile}
-	curl -s "http://${SERVER_IP_ADDR}/listPerformanceProfiles" | jq > ${LOG_DIR}/listperf_profile_new.json
+	curl -s "${scheme}://${SERVER_IP_ADDR}/listPerformanceProfiles" | jq > ${LOG_DIR}/listperf_profile_new.json
 fi
 
 echo | tee -a ${LOG}
