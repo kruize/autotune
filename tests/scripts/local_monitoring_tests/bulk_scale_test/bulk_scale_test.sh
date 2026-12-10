@@ -207,15 +207,26 @@ if [ ${skip_setup} -eq 0 ]; then
 		echo "List the pods..." | tee -a ${LOG} | tee -a ${LOG}
 		kubectl get pods -n ${NAMESPACE} | tee -a ${LOG}
 
-    oc expose svc/kruize -n ${NAMESPACE}
+    scheme="${KRUIZE_SCHEME:-http}"
+    if [ "${scheme}" == "https" ]; then
+      oc create route edge kruize --service=kruize -n ${NAMESPACE} 2>/dev/null || true
+    else
+      oc expose svc/kruize -n ${NAMESPACE} 2>/dev/null || true
+    fi
+    oc annotate route kruize -n ${NAMESPACE} --overwrite haproxy.router.openshift.io/timeout=300s 2>/dev/null || true
 
 	popd > /dev/null
 	echo "Setting up kruize...Done" | tee -a ${LOG}
 fi
 
 if [ -z "${SERVER_IP_ADDR}" ]; then
-  SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
-  port=0
+	scheme="${KRUIZE_SCHEME:-http}"
+	if [ "${scheme}" == "https" ]; then
+		SERVER_IP_ADDR=$(oc get route kruize -n ${NAMESPACE} -o jsonpath='{.spec.host}')
+	else
+		SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
+	fi
+	port=0
 	echo "SERVER_IP_ADDR = ${SERVER_IP_ADDR} " | tee -a ${LOG}
 fi
 
