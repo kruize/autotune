@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import json
+import os
 import requests
 import subprocess
 import pytest
@@ -27,8 +28,10 @@ def get_kruize_url():
 def form_kruize_url(cluster_type, SERVER_IP=None):
     global URL
 
+    scheme = os.environ.get('KRUIZE_SCHEME', 'http')
+
     if SERVER_IP != None:
-        URL = "http://" + str(SERVER_IP)
+        URL = scheme + "://" + str(SERVER_IP)
         print("\nKRUIZE AUTOTUNE URL = ", URL)
         return
 
@@ -61,15 +64,24 @@ def form_kruize_url(cluster_type, SERVER_IP=None):
 
     elif (cluster_type == "openshift"):
 
-        subprocess.run(['oc expose svc/kruize -n openshift-tuning'], shell=True, stdout=subprocess.PIPE)
-        ip = subprocess.run(
-            [
-                'oc status -n openshift-tuning | grep "kruize" | grep -v "kruize-ui" | grep -v "kruize-db" | grep port | cut -d " " -f1 | cut -d "/" -f3'],
-            shell=True,
-            stdout=subprocess.PIPE)
-        SERVER_IP = ip.stdout.decode('utf-8').strip('\n')
+        if scheme == "https":
+            subprocess.run(['oc create route edge kruize --service=kruize -n openshift-tuning'],
+                           shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            ip = subprocess.run(
+                ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.host}"'],
+                shell=True, stdout=subprocess.PIPE)
+        else:
+            subprocess.run(['oc expose svc/kruize -n openshift-tuning'], shell=True, stdout=subprocess.PIPE)
+            ip = subprocess.run(
+                [
+                    'oc status -n openshift-tuning | grep "kruize" | grep -v "kruize-ui" | grep -v "kruize-db" | grep port | cut -d " " -f1 | cut -d "/" -f3'],
+                shell=True,
+                stdout=subprocess.PIPE)
+        subprocess.run(['oc annotate route kruize -n openshift-tuning --overwrite haproxy.router.openshift.io/timeout=300s'],
+                       shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        SERVER_IP = ip.stdout.decode('utf-8').strip('\n').strip('"')
         print("IP = ", SERVER_IP)
-        URL = "http://" + str(SERVER_IP)
+        URL = scheme + "://" + str(SERVER_IP)
 
     print("\nKRUIZE AUTOTUNE URL = ", URL)
 
