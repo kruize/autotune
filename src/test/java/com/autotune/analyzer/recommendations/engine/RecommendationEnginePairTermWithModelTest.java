@@ -29,7 +29,10 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -150,6 +153,8 @@ class RecommendationEnginePairTermWithModelTest {
         KruizeObject kruizeObject = mock(KruizeObject.class);
         when(kruizeObject.getRecommendation_settings()).thenReturn(null);
         pairTermWithModel.invoke(engine, kruizeObject);
+        // Getter stays stubbed to null; assert the method never mutates settings instead.
+        verify(kruizeObject, never()).setRecommendation_settings(any());
         assertNull(kruizeObject.getRecommendation_settings());
     }
 }

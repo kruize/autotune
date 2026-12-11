@@ -40,9 +40,11 @@ import static org.mockito.Mockito.when;
 /**
  * Unit tests for term/model name validation in ExperimentValidation.
  *
- * Create-experiment only validates allowed term/model names and blank values.
- * Flex↔stability auto-pairing happens later in RecommendationEngine.pairTermWithModel
- * and is covered by RecommendationEnginePairTermWithModelTest.
+ * Most cases cover name/blank validation in monitor mode. Auto and recreate
+ * modes additionally reject multiple terms or models; that is covered by
+ * dedicated cases below. Flex↔stability auto-pairing happens later in
+ * RecommendationEngine.pairTermWithModel and is covered by
+ * RecommendationEnginePairTermWithModelTest.
  *
  * Test naming convention: <scenario>_<expectedOutcome>
  * Structure: Given / When / Then
@@ -403,6 +405,67 @@ class ExperimentValidationTermModelTest {
         assertFalse(result.isSuccess());
         assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
         assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.EMPTY_NOT_ALLOWED,
+                result.getMessage());
+    }
+
+    @Test
+    @DisplayName("whitespace-only model value → error")
+    void whitespaceModelValue_shouldError() {
+        // Given
+        RecommendationSettings settings = buildSettings(null, List.of("   "));
+        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
+
+        // When
+        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
+
+        // Then
+        assertFalse(result.isSuccess());
+        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
+        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.EMPTY_NOT_ALLOWED,
+                result.getMessage());
+    }
+
+    // -------------------------------------------------------------------------
+    // Auto / recreate: multiple terms or models rejected
+    // -------------------------------------------------------------------------
+
+    @Test
+    @DisplayName("auto mode with multiple terms → error")
+    void autoModeMultipleTerms_shouldError() {
+        // Given
+        when(kruizeObject.getMode()).thenReturn(AnalyzerConstants.AUTO);
+        RecommendationSettings settings = buildSettings(
+                List.of(KruizeConstants.JSONKeys.FLEX, KruizeConstants.JSONKeys.SHORT),
+                List.of(KruizeConstants.JSONKeys.STABILITY));
+        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
+
+        // When
+        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
+
+        // Then
+        assertFalse(result.isSuccess());
+        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
+        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.MULTIPLE_TERMS_UNSUPPORTED,
+                result.getMessage());
+    }
+
+    @Test
+    @DisplayName("recreate mode with multiple models → error")
+    void recreateModeMultipleModels_shouldError() {
+        // Given
+        when(kruizeObject.getMode()).thenReturn(AnalyzerConstants.RECREATE);
+        RecommendationSettings settings = buildSettings(
+                List.of(KruizeConstants.JSONKeys.FLEX),
+                List.of(KruizeConstants.JSONKeys.STABILITY, KruizeConstants.JSONKeys.COST));
+        when(kruizeObject.getRecommendation_settings()).thenReturn(settings);
+
+        // When
+        ValidationOutputData result = validation.validateMandatoryFields(kruizeObject);
+
+        // Then
+        assertFalse(result.isSuccess());
+        assertEquals(HttpServletResponse.SC_BAD_REQUEST, result.getErrorCode());
+        assertEquals(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.MULTIPLE_MODELS_UNSUPPORTED,
                 result.getMessage());
     }
 }
