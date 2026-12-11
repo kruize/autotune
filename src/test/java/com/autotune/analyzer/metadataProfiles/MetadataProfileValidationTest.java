@@ -117,29 +117,7 @@ class MetadataProfileValidationTest {
                 return queries;
             }
         }
-<<<<<<< HEAD
-        // YAML: scope to this variable's block (from its "- name:" to the next one), then take its query line.
-        int blockStart = text.indexOf("- name: " + variableName);
-        if (blockStart < 0) {
-            throw new AssertionError("query_variable '" + variableName + "' not found in " + manifestPath);
-        }
-        int nextBlock = text.indexOf("- name: ", blockStart + 1);
-        String block = nextBlock >= 0 ? text.substring(blockStart, nextBlock) : text.substring(blockStart);
-        int queryAt = block.indexOf("query:");
-        if (queryAt < 0) {
-            throw new AssertionError("no query for '" + variableName + "' in " + manifestPath);
-        }
-        String line = block.substring(queryAt + "query:".length());
-        int eol = line.indexOf('\n');
-        String query = (eol >= 0 ? line.substring(0, eol) : line).trim();
-        // Strip YAML single-quote wrapping so the result matches the unquoted JSON value.
-        if (query.length() >= 2 && query.startsWith("'") && query.endsWith("'")) {
-            query = query.substring(1, query.length() - 1);
-        }
-        return query;
-=======
         throw new AssertionError("query_variable '" + variableName + "' not found in " + manifestPath);
->>>>>>> c686a7eb (review comments incorporated)
     }
 
     // ---- Update-payload queries (valid for updateMetadata) ----
