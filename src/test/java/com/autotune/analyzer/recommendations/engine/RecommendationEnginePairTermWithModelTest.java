@@ -29,7 +29,10 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -106,5 +109,52 @@ class RecommendationEnginePairTermWithModelTest {
     void unpairedTermGeneratesNothing() throws Exception {
         RecommendationSettings result = pair(new ArrayList<>(List.of("short")), null);
         assertNull(result.getModelSettings());
+    }
+
+    // Case-sensitivity coverage is tracked separately in
+    // https://github.com/kruize/autotune/issues/2171
+
+    @Test
+    @DisplayName("flex + short with no models -> nothing is generated (size must be 1)")
+    void flexWithOtherTermsDoesNotPair() throws Exception {
+        RecommendationSettings result = pair(
+                new ArrayList<>(List.of("flex", "short")), null);
+        assertNull(result.getModelSettings());
+    }
+
+    @Test
+    @DisplayName("stability + cost with no terms -> nothing is generated (size must be 1)")
+    void stabilityWithOtherModelsDoesNotPair() throws Exception {
+        RecommendationSettings result = pair(
+                null, new ArrayList<>(List.of("stability", "cost")));
+        assertNull(result.getTermSettings());
+    }
+
+    @Test
+    @DisplayName("cost-only with no terms -> nothing is generated")
+    void costOnlyDoesNotGenerateFlex() throws Exception {
+        RecommendationSettings result = pair(null, new ArrayList<>(List.of("cost")));
+        assertNull(result.getTermSettings());
+    }
+
+    @Test
+    @DisplayName("explicit flex + stability -> left unchanged")
+    void explicitFlexAndStabilityUnchanged() throws Exception {
+        RecommendationSettings result = pair(
+                new ArrayList<>(List.of("flex")),
+                new ArrayList<>(List.of("stability")));
+        assertEquals(List.of("flex"), result.getTermSettings().getTerms());
+        assertEquals(List.of("stability"), result.getModelSettings().getModels());
+    }
+
+    @Test
+    @DisplayName("null recommendation_settings -> no-op")
+    void nullSettingsIsNoOp() throws Exception {
+        KruizeObject kruizeObject = mock(KruizeObject.class);
+        when(kruizeObject.getRecommendation_settings()).thenReturn(null);
+        pairTermWithModel.invoke(engine, kruizeObject);
+        // Getter stays stubbed to null; assert the method never mutates settings instead.
+        verify(kruizeObject, never()).setRecommendation_settings(any());
+        assertNull(kruizeObject.getRecommendation_settings());
     }
 }
