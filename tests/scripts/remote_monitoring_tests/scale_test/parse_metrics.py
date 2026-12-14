@@ -16,6 +16,7 @@ limitations under the License.
 
 import csv
 import os
+import sys
 import argparse
 import re
 
@@ -61,7 +62,7 @@ def compute_max_avg(csv_file, column_name):
     with open(csv_file, mode='r') as file:
         reader = csv.DictReader(file)
         for row in reader:
-            value_str = row[column_name].strip()
+            value_str = row.get(column_name, '').strip()
             if value_str:  # Check if the value is not empty
                 value = float(value_str)
                 max_value = max(max_value, value)

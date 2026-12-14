@@ -76,7 +76,9 @@ function query_db() {
 		fi
 		prev_results_count=${results_count}
 
-		# If no workers alive and test not complete, report failure and exit
+		# If no workers alive and test not complete, report failure and exit polling loop
+		# Note: This only exits the background query_db loop; the main script continues
+		# to capture execution time and print the summary (with mismatched counts).
 		if [ ${workers_alive} == 0 ]; then
 			echo ""
 			echo "ERROR: All worker processes have died before test completion!"
