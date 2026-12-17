@@ -31,6 +31,7 @@ import com.autotune.common.data.metrics.Metric;
 import com.autotune.common.data.system.info.device.DeviceDetails;
 import com.autotune.database.service.ExperimentDBService;
 import com.autotune.utils.KruizeConstants;
+import com.autotune.utils.Utils;
 import com.autotune.utils.cache.PerformanceProfileCache;
 import com.google.gson.ExclusionStrategy;
 import com.google.gson.FieldAttributes;
@@ -96,12 +97,25 @@ public class PerformanceProfileService extends HttpServlet {
                     sendSuccessResponse(response, String.format(KruizeConstants.APIMessages.PERFORMANCE_PROFILE_CREATE_SUCCESS,
                             performanceProfile.getName()), HttpServletResponse.SC_CREATED);
                 } else {
-                    sendErrorResponse(response, null, HttpServletResponse.SC_BAD_REQUEST, addedToDB.getMessage());
+                    LOGGER.error("Failed to add performance profile to DB: {}", Utils.sanitizeForLog(addedToDB.getMessage()));
+                    sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                            AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
                 }
-            } else
-                sendErrorResponse(response, null, validationOutputData.getErrorCode(), validationOutputData.getMessage());
+            } else {
+                int errorCode = null != validationOutputData.getErrorCode()
+                        ? validationOutputData.getErrorCode() : HttpServletResponse.SC_BAD_REQUEST;
+                if (errorCode >= HttpServletResponse.SC_INTERNAL_SERVER_ERROR) {
+                    LOGGER.error("Validation error while creating performance profile: {}",
+                            Utils.sanitizeForLog(validationOutputData.getMessage()));
+                    sendErrorResponse(response, null, errorCode, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
+                } else {
+                    sendErrorResponse(response, null, errorCode, validationOutputData.getMessage());
+                }
+            }
         } catch (Exception e) {
-            sendErrorResponse(response, e, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Validation failed: " + e.getMessage());
+            // unexpected errors are server errors, the details are logged but not disclosed to the client
+            LOGGER.error("Unexpected error while creating performance profile: {}", Utils.sanitizeForLog(e.getMessage()));
+            sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
         } catch (InvalidValueException e) {
             throw new RuntimeException(e);
         }
@@ -188,14 +202,25 @@ public class PerformanceProfileService extends HttpServlet {
                     sendSuccessResponse(response, String.format(KruizeConstants.APIMessages.PERFORMANCE_PROFILE_UPDATE_SUCCESS,
                             profileName, incomingPerfProfile.getProfile_version()), HttpServletResponse.SC_OK);
                 } else {
-                    sendErrorResponse(response, null, HttpServletResponse.SC_BAD_REQUEST, updatedInDB.getMessage());
+                    LOGGER.error("Failed to update performance profile in DB: {}", Utils.sanitizeForLog(updatedInDB.getMessage()));
+                    sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                            AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
                 }
             } else {
-                LOGGER.debug(validationOutputData.getMessage());
-                sendErrorResponse(response, null, validationOutputData.getErrorCode(), validationOutputData.getMessage());
+                int errorCode = null != validationOutputData.getErrorCode()
+                        ? validationOutputData.getErrorCode() : HttpServletResponse.SC_BAD_REQUEST;
+                if (errorCode >= HttpServletResponse.SC_INTERNAL_SERVER_ERROR) {
+                    LOGGER.error("Validation error while updating performance profile: {}",
+                            Utils.sanitizeForLog(validationOutputData.getMessage()));
+                    sendErrorResponse(response, null, errorCode, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
+                } else {
+                    sendErrorResponse(response, null, errorCode, validationOutputData.getMessage());
+                }
             }
         } catch (Exception e) {
-            sendErrorResponse(response, e, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+            // unexpected errors are server errors, the details are logged but not disclosed to the client
+            LOGGER.error("Unexpected error while updating performance profile: {}", Utils.sanitizeForLog(e.getMessage()));
+            sendErrorResponse(response, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
         } catch (InvalidValueException e) {
             throw new RuntimeException(e);
         }
@@ -237,7 +262,15 @@ public class PerformanceProfileService extends HttpServlet {
             // Delete profile
             ValidationOutputData result = new ExperimentDAOImpl().deletePerformanceProfileByName(perfProfileName);
             if (!result.isSuccess()) {
-                sendErrorResponse(resp, null, result.getErrorCode(), result.getMessage());
+                int errorCode = null != result.getErrorCode() ? result.getErrorCode() : HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
+                if (errorCode >= HttpServletResponse.SC_INTERNAL_SERVER_ERROR) {
+                    // database failure: log the cause server side
+                    LOGGER.error("{}", String.format(AnalyzerErrorConstants.AutotuneObjectErrors.PERF_PROFILE_DELETION_EXCEPTION,
+                            Utils.sanitizeForLog(perfProfileName), Utils.sanitizeForLog(result.getMessage())));
+                    sendErrorResponse(resp, null, errorCode, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
+                } else {
+                    sendErrorResponse(resp, null, errorCode, result.getMessage());
+                }
                 return;
             }
             // remove the profile from the local storage as well
@@ -245,8 +278,10 @@ public class PerformanceProfileService extends HttpServlet {
             sendSuccessResponse(resp, String.format(KruizeConstants.APIMessages.PERF_PROFILE_DELETION_SUCCESS, perfProfileName),
                     HttpServletResponse.SC_OK);
         } catch (Exception e) {
-            LOGGER.error("{}",String.format(AnalyzerErrorConstants.AutotuneObjectErrors.PERF_PROFILE_DELETION_EXCEPTION, perfProfileName, e.getMessage()));
-            sendErrorResponse(resp, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+            // log the actual cause on the server side but do not disclose it to the client
+            LOGGER.error("{}", String.format(AnalyzerErrorConstants.AutotuneObjectErrors.PERF_PROFILE_DELETION_EXCEPTION,
+                    Utils.sanitizeForLog(perfProfileName), Utils.sanitizeForLog(e.getMessage())));
+            sendErrorResponse(resp, null, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, AnalyzerErrorConstants.INTERNAL_SERVER_ERROR_MSG);
         }
     }
 
@@ -299,7 +334,7 @@ public class PerformanceProfileService extends HttpServlet {
     public void sendErrorResponse(HttpServletResponse response, Exception e, int httpStatusCode, String errorMsg) throws
             IOException {
         if (null != e) {
-            LOGGER.error(e.toString());
+            LOGGER.error(Utils.sanitizeForLog(e.toString()));
             if (null == errorMsg)
                 errorMsg = e.getMessage();
         }
