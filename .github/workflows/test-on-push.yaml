@@ -15,8 +15,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: quay-login
+  cancel-in-progress: false
 
 jobs:
   get_pr:
@@ -45,14 +45,22 @@ jobs:
           DOCKER_USER: ${{ secrets.DOCKER_USER }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
         run: |
+          backoff=30
           for i in 1 2 3 4 5; do
             echo "Login attempt $i..."
-            if echo "$DOCKER_PASSWORD" | docker login quay.io -u "$DOCKER_USER" --password-stdin; then
+            output=$(echo "$DOCKER_PASSWORD" | docker login quay.io -u "$DOCKER_USER" --password-stdin 2>&1) && {
               echo "Login successful"
               exit 0
+            }
+            echo "$output"
+            if echo "$output" | grep -qi "toomanyrequests"; then
+              echo "Rate limited, retrying in ${backoff}s..."
+              sleep $backoff
+              backoff=$((backoff * 2))
+            else
+              echo "Login failed with a non-transient error"
+              exit 1
             fi
-            echo "Login failed, waiting before retry..."
-            sleep $((i * 30))
           done
           echo "All login attempts failed"
           exit 1
