@@ -1,8 +1,8 @@
 # KRUIZE TEST PLAN RELEASE 0.12.1
 
 - [INTRODUCTION](#introduction)
-- [FEATURES TO BE TESTED](#features-to-be-tested)
-- [BUG FIXES TO BE TESTED](#bug-fixes-to-be-tested)
+- [FEATURES TESTED](#features-tested)
+- [BUG FIXES TESTED](#bug-fixes-tested)
 - [TEST ENVIRONMENT](#test-environment)
 - [TEST DELIVERABLES](#test-deliverables)
     - [New Test Cases Developed](#new-test-cases-developed)
