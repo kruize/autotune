@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import json
+import time
 import requests
 import subprocess
 import pytest
@@ -63,11 +64,15 @@ def form_kruize_url(cluster_type, SERVER_IP=None):
 
         subprocess.run(['oc expose svc/kruize -n openshift-tuning'], shell=True, stdout=subprocess.PIPE)
         ip = subprocess.run(
-            [
-                'oc status -n openshift-tuning | grep "kruize" | grep -v "kruize-ui" | grep -v "kruize-db" | grep port | cut -d " " -f1 | cut -d "/" -f3'],
+            ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.host}"'],
             shell=True,
-            stdout=subprocess.PIPE)
-        SERVER_IP = ip.stdout.decode('utf-8').strip('\n')
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE)
+        SERVER_IP = ip.stdout.decode('utf-8').strip()
+        if ip.returncode != 0 or not SERVER_IP:
+            raise RuntimeError(
+                "Unable to determine the Kruize route host: route 'kruize' not found in namespace "
+                f"'openshift-tuning' (oc exit code {ip.returncode}): {ip.stderr.decode('utf-8').strip()}")
         print("IP = ", SERVER_IP)
         URL = "http://" + str(SERVER_IP)
 
@@ -944,4 +949,251 @@ def delete_bulk_config(config_name, logging=True):
     if logging:
         print(response.text)
     return response
+
+
+# =================================================================================================
+# Bulk label filter helpers (moved from test_bulk_label_filter.py)
+# =================================================================================================
+import logging as _logging
+
+_label_filter_logger = _logging.getLogger("label_filter")
+
+LABEL_FILTER_METADATA_PROFILE = "cluster-metadata-local-monitoring"
+LABEL_FILTER_JOB_POLL_TIMEOUT = 120
+LABEL_FILTER_JOB_POLL_INTERVAL = 5
+LABEL_FILTER_MAX_RETRIES = 3
+LABEL_FILTER_RETRY_BACKOFF = 10
+
+_DISCOVERED_DATASOURCE = None
+_CACHED_SYSTEM_NAMESPACES = None
+
+
+def is_transient_datasource_failure(summary):
+    """True when a FAILED job's notifications indicate a transient datasource connectivity error."""
+    if summary.get("status") != "FAILED":
+        return False
+    for notification in (summary.get("notifications") or {}).values():
+        message = str(notification.get("message", "")).lower()
+        if notification.get("code") == 503 or "data source" in message or "connect" in message:
+            return True
+    return False
+
+
+def get_bulk_datasource_name():
+    global _DISCOVERED_DATASOURCE
+    if _DISCOVERED_DATASOURCE is None:
+        try:
+            response = list_datasources()
+            if response.status_code == 200:
+                datasources = response.json()
+                if isinstance(datasources, list):
+                    if datasources:
+                        _DISCOVERED_DATASOURCE = datasources[0].get("name", "prometheus-1")
+                elif isinstance(datasources, dict):
+                    ds_list = datasources.get("datasources", [])
+                    if ds_list:
+                        _DISCOVERED_DATASOURCE = ds_list[0].get("name", "prometheus-1")
+        except Exception as e:
+            _label_filter_logger.warning(f"Could not list datasources: {e}")
+        if _DISCOVERED_DATASOURCE is None:
+            _DISCOVERED_DATASOURCE = "prometheus-1"
+    return _DISCOVERED_DATASOURCE
+
+
+def get_bulk_system_namespaces():
+    """Return a list of system namespaces to exclude so Kruize does not run heavy global queries on system pods."""
+    global _CACHED_SYSTEM_NAMESPACES
+    if _CACHED_SYSTEM_NAMESPACES is None:
+        _CACHED_SYSTEM_NAMESPACES = []
+        try:
+            metadata = bulk_metadata({
+                "datasource": get_bulk_datasource_name(),
+                "metadata_profile": LABEL_FILTER_METADATA_PROFILE,
+                "measurement_duration": "15mins",
+                "time_range": {},
+            })
+            namespaces = []
+            for ds in metadata.get("datasources", {}).values():
+                for cluster in ds.get("clusters", {}).values():
+                    namespaces.extend(cluster.get("namespaces", {}).keys())
+            _CACHED_SYSTEM_NAMESPACES = [ns for ns in namespaces if ns.startswith("openshift-") or ns.startswith("kube-")]
+        except Exception:
+            pass
+        if not _CACHED_SYSTEM_NAMESPACES:
+            _CACHED_SYSTEM_NAMESPACES = ["openshift-monitoring", "openshift-kube-apiserver", "openshift-etcd",
+                                         "openshift-kube-controller-manager", "openshift-apiserver"]
+    return _CACHED_SYSTEM_NAMESPACES
+
+
+def label_filter_payload(include=None, exclude=None):
+    """Build a bulk payload with the given include/exclude filter sections merged onto an empty base."""
+    payload = {
+        "filter": {
+            "exclude": {"namespace": list(get_bulk_system_namespaces()), "workload": [], "containers": [], "labels": {}},
+            "include": {"namespace": [], "workload": [], "containers": [], "labels": {}},
+        },
+        "datasource": get_bulk_datasource_name(),
+        "metadata_profile": LABEL_FILTER_METADATA_PROFILE,
+        "measurement_duration": "15mins",
+        "time_range": {},
+    }
+    if include is not None:
+        payload["filter"]["include"].update(include)
+    if exclude is not None:
+        for key, value in exclude.items():
+            if key == "namespace":
+                payload["filter"]["exclude"]["namespace"].extend(value)
+            else:
+                payload["filter"]["exclude"][key] = value
+    return payload
+
+
+def post_bulk_job(payload):
+    response = post_bulk_api(payload, _label_filter_logger)
+    assert response.status_code == SUCCESS_200_STATUS_CODE, \
+        f"Unexpected POST status {response.status_code}: {response.text}"
+    job_id = response.json().get("job_id")
+    assert job_id, f"job_id not found in POST bulk API response: {response.json()}"
+    return job_id
+
+
+def experiment_count(payload):
+    """
+    POST a bulk request and return summary.total_experiments once it is finalized.
+    Waits for COMPLETED or total_experiments > 0 (not just IN_PROGRESS with total_experiments: 0).
+    """
+    summary = {}
+    for attempt in range(1, LABEL_FILTER_MAX_RETRIES + 1):
+        job_id = post_bulk_job(payload)
+        deadline = time.time() + LABEL_FILTER_JOB_POLL_TIMEOUT
+        while time.time() < deadline:
+            status_response = get_bulk_job_status(job_id, include="summary,experiments", logger=_label_filter_logger)
+            assert status_response.status_code == SUCCESS_200_STATUS_CODE
+            summary = status_response.json().get("summary", {})
+            status = summary.get("status")
+            # total_experiments is 0 until discovery finishes, so IN_PROGRESS alone is not enough.
+            if status == "COMPLETED" or (status == "IN_PROGRESS" and summary.get("total_experiments", 0) > 0):
+                return summary.get("total_experiments", 0)
+            if status == "FAILED":
+                break
+            time.sleep(LABEL_FILTER_JOB_POLL_INTERVAL)
+        if is_transient_datasource_failure(summary):
+            if attempt < LABEL_FILTER_MAX_RETRIES:
+                _label_filter_logger.warning(f"Transient datasource failure, retrying ({attempt}/{LABEL_FILTER_MAX_RETRIES})")
+                time.sleep(LABEL_FILTER_RETRY_BACKOFF)
+                continue
+            import pytest
+            pytest.skip(f"Datasource unavailable after {LABEL_FILTER_MAX_RETRIES} attempts: {summary.get('notifications')}")
+        assert summary.get("status") != "FAILED", f"Bulk job FAILED: {summary}"
+        raise AssertionError(
+            f"Bulk job {job_id} did not reach a counted state within {LABEL_FILTER_JOB_POLL_TIMEOUT}s "
+            f"(last status={summary.get('status')}, summary={summary})")
+
+
+def bulk_metadata(payload):
+    """POST a bulk request and poll the metadata view until datasources are populated."""
+    summary = {}
+    metadata = {}
+    for attempt in range(1, LABEL_FILTER_MAX_RETRIES + 1):
+        job_id = post_bulk_job(payload)
+        metadata = {}
+        deadline = time.time() + LABEL_FILTER_JOB_POLL_TIMEOUT
+        while time.time() < deadline:
+            get_response = get_bulk_job_status(job_id, include="summary,metadata", logger=_label_filter_logger)
+            assert get_response.status_code == SUCCESS_200_STATUS_CODE
+            body = get_response.json()
+            metadata = body.get("metadata", {})
+            summary = body.get("summary", {})
+            if metadata.get("datasources"):
+                return metadata
+            if summary.get("status") in ("COMPLETED", "FAILED"):
+                break
+            time.sleep(LABEL_FILTER_JOB_POLL_INTERVAL)
+        if is_transient_datasource_failure(summary):
+            if attempt < LABEL_FILTER_MAX_RETRIES:
+                _label_filter_logger.warning(f"Transient datasource failure (metadata), retrying ({attempt}/{LABEL_FILTER_MAX_RETRIES})")
+                time.sleep(LABEL_FILTER_RETRY_BACKOFF)
+                continue
+            import pytest
+            pytest.skip(f"Datasource unavailable after {LABEL_FILTER_MAX_RETRIES} attempts: {summary.get('notifications')}")
+        assert summary.get("status") != "FAILED", f"Bulk metadata job FAILED: {summary}"
+        raise AssertionError(
+            f"Bulk metadata job {job_id} returned no datasources (last status={summary.get('status')}, "
+            f"metadata={metadata}, summary={summary})")
+
+
+def discover_namespaces():
+    metadata = bulk_metadata(label_filter_payload())
+    namespaces = []
+    for ds in metadata.get("datasources", {}).values():
+        for cluster in ds.get("clusters", {}).values():
+            namespaces.extend(cluster.get("namespaces", {}).keys())
+    return namespaces
+
+
+def discover_workloads():
+    """Return a list of (namespace, workload) pairs discovered from the datasource."""
+    metadata = bulk_metadata(label_filter_payload())
+    workloads = []
+    for ds in metadata.get("datasources", {}).values():
+        for cluster in ds.get("clusters", {}).values():
+            for ns_name, ns_data in cluster.get("namespaces", {}).items():
+                for wl_name in ns_data.get("workloads", {}).keys():
+                    workloads.append((ns_name, wl_name))
+    return workloads
+
+
+def discover_containers():
+    """Return a list of container names discovered from the datasource."""
+    metadata = bulk_metadata(label_filter_payload())
+    containers = set()
+    for ds in metadata.get("datasources", {}).values():
+        for cluster in ds.get("clusters", {}).values():
+            for ns_data in cluster.get("namespaces", {}).values():
+                for wl_data in ns_data.get("workloads", {}).values():
+                    containers.update(wl_data.get("containers", {}).keys())
+    return sorted(list(containers))
+
+
+def discover_active_namespace_with_experiments():
+    """Return (namespace, count) for a namespace that has at least one experiment."""
+    workloads = discover_workloads()
+    namespaces = sorted(list({wl[0] for wl in workloads}))
+    for prio in ["openshift-tuning", "default"]:
+        if prio in namespaces:
+            namespaces.remove(prio)
+            namespaces.insert(0, prio)
+    for ns in namespaces:
+        count = experiment_count(label_filter_payload(include={"namespace": [ns]}))
+        if count > 0:
+            return ns, count
+    return None, 0
+
+
+def discover_active_workload_with_experiments():
+    """Return (workload, count) for a workload that has at least one experiment."""
+    workloads = sorted({wl[1] for wl in discover_workloads()})
+    for wl in ["sysbench", "kruize", "quarkus-perf"]:
+        if wl in workloads:
+            workloads.remove(wl)
+            workloads.insert(0, wl)
+    for wl in workloads:
+        count = experiment_count(label_filter_payload(include={"workload": [wl]}))
+        if count > 0:
+            return wl, count
+    return None, 0
+
+
+def discover_active_container_with_experiments():
+    """Return (container, count) for a container that has at least one experiment."""
+    containers = discover_containers()
+    for c in ["sysbench", "kruize", "quarkus-perf"]:
+        if c in containers:
+            containers.remove(c)
+            containers.insert(0, c)
+    for c in containers:
+        count = experiment_count(label_filter_payload(include={"containers": [c]}))
+        if count > 0:
+            return c, count
+    return None, 0
 
