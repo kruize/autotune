@@ -14,6 +14,7 @@ import com.autotune.analyzer.recommendations.model.*;
 import com.autotune.analyzer.recommendations.objects.MappedRecommendationForModel;
 import com.autotune.analyzer.recommendations.term.Terms;
 import com.autotune.analyzer.recommendations.utils.RecommendationUtils;
+import com.autotune.analyzer.serviceObjects.ListRecommendationsAPIObject;
 import com.autotune.analyzer.utils.AnalyzerConstants;
 import com.autotune.analyzer.utils.AnalyzerErrorConstants;
 import com.autotune.common.data.ValidationOutputData;
@@ -63,6 +64,7 @@ public class RecommendationEngine implements RecommendationEngineService {
     private Map<String, Terms> terms;
     private KruizeObject kruizeObject;
     private Timestamp interval_end_time;
+    private ListRecommendationsAPIObject preparedRecommendationList;
     private List<String> modelNames;
     private Map<String, RecommendationTunables> modelTunable;
     private static final Set<String> JVM_INFO_METRICS = Set.of(
@@ -74,6 +76,10 @@ public class RecommendationEngine implements RecommendationEngineService {
         this.intervalEndTimeStr = intervalEndTimeStr;
         this.intervalStartTimeStr = intervalStartTimeStr;
 
+    }
+
+    public ListRecommendationsAPIObject getPreparedRecommendationList() {
+        return preparedRecommendationList;
     }
 
     /**
@@ -280,6 +286,19 @@ public class RecommendationEngine implements RecommendationEngineService {
      * @return The KruizeObject containing the prepared recommendations.
      */
     public KruizeObject prepareRecommendations(int calCount, String target_cluster, String bulkJobID) throws FetchMetricsError {
+        return prepareRecommendations(calCount, target_cluster, bulkJobID, false);
+    }
+
+    /**
+     * Prepares recommendations. When {@code resultsAlreadyLoaded} is true and the experiment is remote
+     * monitoring, the term window is hydrated from kruize_results without {@code getResults}. Recommendation
+     * math runs only after that load has returned.
+     *
+     * @param calCount             The count of incoming requests.
+     * @param resultsAlreadyLoaded true when a remote-monitoring caller already hydrated term-window results
+     * @return The KruizeObject containing the prepared recommendations.
+     */
+    public KruizeObject prepareRecommendations(int calCount, String target_cluster, String bulkJobID, boolean resultsAlreadyLoaded) throws FetchMetricsError {
         Map<String, KruizeObject> mainKruizeExperimentMAP = new ConcurrentHashMap<>();
         Map<String, Terms> terms = new HashMap<>();
         ValidationOutputData validationOutputData;
@@ -377,9 +396,18 @@ public class RecommendationEngine implements RecommendationEngineService {
             if (intervalEndTimeStr != null) {  //TODO remove this check and avoid same if across this flow
                 interval_start_time = Timestamp.valueOf(Objects.requireNonNull(getInterval_end_time()).toLocalDateTime().minusDays(maxDay));
             }
-            // update the KruizeObject to have the results data from the available datasource
+            // Results loads close their sessions before JSON is parsed onto the object.
+            boolean remoteLeanLoad = resultsAlreadyLoaded
+                    && kruizeObject.getExperiment_usecase_type() != null
+                    && kruizeObject.getExperiment_usecase_type().isRemote_monitoring();
             try {
-                String errorMsg = getResults(mainKruizeExperimentMAP, kruizeObject, experimentName, interval_start_time, dataSource);
+                String errorMsg;
+                if (remoteLeanLoad) {
+                    errorMsg = loadRemoteResults(new ExperimentDBService(), mainKruizeExperimentMAP, kruizeObject,
+                            interval_start_time, interval_end_time);
+                } else {
+                    errorMsg = getResults(mainKruizeExperimentMAP, kruizeObject, experimentName, interval_start_time, dataSource);
+                }
                 if (!errorMsg.isEmpty()) {
                     throw new Exception(errorMsg);
                 }
@@ -392,9 +420,13 @@ public class RecommendationEngine implements RecommendationEngineService {
                 return kruizeObject;
             }
 
-            // generate recommendation
+            // generate recommendation with no Hibernate session open
             try {
                 generateRecommendations(kruizeObject);
+                if (remoteLeanLoad) {
+                    preparedRecommendationList = com.autotune.analyzer.serviceObjects.Converters.KruizeObjectConverters
+                            .convertKruizeObjectToListRecommendationSO(kruizeObject, false, false, interval_end_time, false);
+                }
                 // store the recommendations in the DB
                 validationOutputData = addRecommendationsToDB(mainKruizeExperimentMAP, kruizeObject);
                 if (!validationOutputData.isSuccess()) {
@@ -887,7 +919,8 @@ public class RecommendationEngine implements RecommendationEngineService {
 
         // Check for thresholds
         if (isRecommendedCPURequestAvailable) {
-            if (isCurrentCPURequestAvailable && currentCpuRequestValue > 0.0 && null != generatedCpuRequest) {
+            if (isCurrentCPURequestAvailable && currentCpuRequestValue > 0.0 && null != generatedCpuRequest
+                    && generatedCpuRequest > 0.0) {
                 double diffCpuRequestPercentage = CommonUtils.getPercentage(generatedCpuRequest, currentCpuRequestValue);
                 // Check if variation percentage is negative
                 if (diffCpuRequestPercentage < 0.0) {
@@ -923,12 +956,28 @@ public class RecommendationEngine implements RecommendationEngineService {
 
                     RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_CPU_REQUESTS_OPTIMISED);
                     engineNotifications.add(recommendationNotification);
+                } else {
+                    // Threshold exceeded: generatedCpuRequest and currentCpuRequestValue differ
+                    // by more than cpuThreshold percent.  The generatedCpuRequest > 0 guard above
+                    // ensures we never reach here with a degenerate zero recommendation.
+                    // generatedCpuRequest == currentCpuRequestValue → diff == 0 → always optimised,
+                    // so that case cannot land here.
+                    if (generatedCpuRequest > currentCpuRequestValue) {
+                        // Recommended value is higher than current - under-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_CPU_REQUESTS_UNDER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    } else {
+                        // Recommended value is lower than current - over-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_CPU_REQUESTS_OVER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    }
                 }
             }
         }
 
         if (isRecommendedCPULimitAvailable) {
-            if (isCurrentCPULimitAvailable && currentCpuLimitValue > 0.0 && null != generatedCpuLimit) {
+            if (isCurrentCPULimitAvailable && currentCpuLimitValue > 0.0 && null != generatedCpuLimit
+                    && generatedCpuLimit > 0.0) {
                 double diffCPULimitPercentage = CommonUtils.getPercentage(generatedCpuLimit, currentCpuLimitValue);
                 // Check if variation percentage is negative
                 if (diffCPULimitPercentage < 0.0) {
@@ -963,12 +1012,28 @@ public class RecommendationEngine implements RecommendationEngineService {
 
                     RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_CPU_LIMITS_OPTIMISED);
                     engineNotifications.add(recommendationNotification);
+                } else {
+                    // Threshold exceeded: generatedCpuLimit and currentCpuLimitValue differ
+                    // by more than cpuThreshold percent.  The generatedCpuLimit > 0 guard above
+                    // ensures we never reach here with a degenerate zero recommendation.
+                    // generatedCpuLimit == currentCpuLimitValue → diff == 0 → always optimised,
+                    // so that case cannot land here.
+                    if (generatedCpuLimit > currentCpuLimitValue) {
+                        // Recommended value is higher than current - under-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_CPU_LIMITS_UNDER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    } else {
+                        // Recommended value is lower than current - over-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_CPU_LIMITS_OVER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    }
                 }
             }
         }
 
         if (isRecommendedMemoryRequestAvailable) {
-            if (isCurrentMemoryRequestAvailable && currentMemRequestValue > 0.0 && null != generatedMemRequest) {
+            if (isCurrentMemoryRequestAvailable && currentMemRequestValue > 0.0 && null != generatedMemRequest
+                    && generatedMemRequest > 0.0) {
                 double diffMemRequestPercentage = CommonUtils.getPercentage(generatedMemRequest, currentMemRequestValue);
                 // Check if variation percentage is negative
                 if (diffMemRequestPercentage < 0.0) {
@@ -1003,12 +1068,24 @@ public class RecommendationEngine implements RecommendationEngineService {
 
                     RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_MEMORY_REQUESTS_OPTIMISED);
                     engineNotifications.add(recommendationNotification);
+                } else {
+                    // Threshold exceeded - add provisioning status notification
+                    if (generatedMemRequest > currentMemRequestValue) {
+                        // Recommended value is higher than current - under-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_MEMORY_REQUESTS_UNDER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    } else {
+                        // Recommended value is lower than current - over-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_MEMORY_REQUESTS_OVER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    }
                 }
             }
         }
 
         if (isRecommendedMemoryLimitAvailable) {
-            if (isCurrentMemoryLimitAvailable && currentMemLimitValue > 0.0 && null != generatedMemLimit) {
+            if (isCurrentMemoryLimitAvailable && currentMemLimitValue > 0.0 && null != generatedMemLimit
+                    && generatedMemLimit > 0.0) {
                 double diffMemLimitPercentage = CommonUtils.getPercentage(generatedMemLimit, currentMemLimitValue);
                 // Check if variation percentage is negative
                 if (diffMemLimitPercentage < 0.0) {
@@ -1043,6 +1120,17 @@ public class RecommendationEngine implements RecommendationEngineService {
 
                     RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_MEMORY_LIMITS_OPTIMISED);
                     engineNotifications.add(recommendationNotification);
+                } else {
+                    // Threshold exceeded - add provisioning status notification
+                    if (generatedMemLimit > currentMemLimitValue) {
+                        // Recommended value is higher than current - under-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_MEMORY_LIMITS_UNDER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    } else {
+                        // Recommended value is lower than current - over-provisioned
+                        RecommendationNotification recommendationNotification = new RecommendationNotification(RecommendationConstants.RecommendationNotification.NOTICE_MEMORY_LIMITS_OVER_PROVISIONED);
+                        engineNotifications.add(recommendationNotification);
+                    }
                 }
             }
         }
@@ -1110,7 +1198,8 @@ public class RecommendationEngine implements RecommendationEngineService {
     private ValidationOutputData addRecommendationsToDB(Map<String, KruizeObject> mainKruizeExperimentMAP, KruizeObject kruizeObject) {
         ValidationOutputData validationOutputData;
         try {
-            validationOutputData = new ExperimentDBService().addRecommendationToDB(mainKruizeExperimentMAP, kruizeObject, interval_end_time);
+            validationOutputData = new ExperimentDBService().addRecommendationToDB(
+                    mainKruizeExperimentMAP, kruizeObject, interval_end_time, preparedRecommendationList);
         } catch (Exception e) {
             LOGGER.error(RecommendationConstants.RecommendationNotificationMsgConstant.ADDING_RECOMMENDATIONS_TO_DB_FAILED
                     .concat(AnalyzerErrorConstants.AutotuneObjectErrors.EXPERIMENT_AND_INTERVAL_END_TIME)
@@ -1118,6 +1207,31 @@ public class RecommendationEngine implements RecommendationEngineService {
             validationOutputData = new ValidationOutputData(false, e.getMessage(), HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         }
         return validationOutputData;
+    }
+
+    /**
+     * Loads the remote-monitoring results window for updateRecommendations. Handles errors the same way as the
+     * remote branch of {@link #getResults}: no rows gives the "no metrics available" message, and a failure while
+     * reading the DB is logged and the request carries on, so the API answer is the same as before.
+     *
+     * @return an empty string when the request should carry on, otherwise the error message
+     */
+    static String loadRemoteResults(ExperimentDBService experimentDBService, Map<String, KruizeObject> mainKruizeExperimentMAP,
+                                    KruizeObject kruizeObject, Timestamp intervalStartTime, Timestamp intervalEndTime) {
+        try {
+            boolean resultsAvailable = experimentDBService.loadRecommendationResultsOnto(
+                    mainKruizeExperimentMAP, kruizeObject, intervalStartTime, intervalEndTime);
+            if (!resultsAvailable) {
+                SimpleDateFormat dateFormat = new SimpleDateFormat(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT);
+                String errorMsg = String.format(AnalyzerErrorConstants.AutotuneObjectErrors.NO_METRICS_AVAILABLE,
+                        dateFormat.format(intervalStartTime), dateFormat.format(intervalEndTime));
+                LOGGER.error(errorMsg);
+                return errorMsg;
+            }
+        } catch (Exception e) {
+            LOGGER.error(String.format(AnalyzerErrorConstants.APIErrors.UpdateRecommendationsAPI.FETCHING_RESULTS_FAILED, e.getMessage()));
+        }
+        return "";
     }
 
     /**
