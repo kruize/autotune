@@ -51,7 +51,7 @@ target="crc"
 KRUIZE_IMAGE="quay.io/kruizehub/autotune-test-image:mvp_demo"
 hours=6
 total_results_count=0
-scheme="http"
+scheme="${KRUIZE_SCHEME:-http}"
 
 function usage() {
 	echo
@@ -193,6 +193,11 @@ do
 	esac
 done
 
+case "${scheme}" in
+	http|https) ;;
+	*) echo "Error: Invalid scheme '${scheme}'. Valid values are: http, https"; exit 1 ;;
+esac
+
 echo "remote_monitoring_scale_test_bulk.sh :: api_version = ${api_version}"
 # Set the API version to default if not passed on parameter
 if [ -z "${api_version}" ]; then
@@ -246,9 +251,25 @@ fi
 
 if [ -z "${SERVER_IP_ADDR}" ]; then
 	if [ "${scheme}" == "https" ]; then
+		if oc get route kruize -n ${NAMESPACE} &>/dev/null; then
+			existing_tls=$(oc get route kruize -n ${NAMESPACE} -o jsonpath='{.spec.tls.termination}' 2>/dev/null)
+			if [ -z "${existing_tls}" ]; then
+				oc delete route kruize -n ${NAMESPACE} 2>/dev/null || true
+			fi
+		fi
 		oc create route edge kruize --service=kruize -n ${NAMESPACE} 2>/dev/null || true
 		SERVER_IP_ADDR=$(oc get route kruize -n ${NAMESPACE} -o jsonpath='{.spec.host}')
+		if [ -z "${SERVER_IP_ADDR}" ]; then
+			echo "ERROR: Failed to create or verify HTTPS edge route for kruize"
+			exit 1
+		fi
 	else
+		if oc get route kruize -n ${NAMESPACE} &>/dev/null; then
+			existing_tls=$(oc get route kruize -n ${NAMESPACE} -o jsonpath='{.spec.tls.termination}' 2>/dev/null)
+			if [ -n "${existing_tls}" ]; then
+				oc delete route kruize -n ${NAMESPACE} 2>/dev/null || true
+			fi
+		fi
 		oc expose svc/kruize -n ${NAMESPACE} 2>/dev/null || true
 		SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
 	fi
@@ -305,7 +326,11 @@ fi
 if [ -n "${OC_SERVER_URL}" ]; then
 	oc_server_arg="--oc-server=${OC_SERVER_URL}"
 fi
-echo "nohup ./run_bulk_scalability_test.sh -c "${CLUSTER_TYPE}" -f "${EXP_TYPE}" -a "${SERVER_IP_ADDR}" -p "${port}" -u "${num_exps}" -d "${num_days_of_res}" -n "${num_clients}" -m "${minutes_jump}" -i "${interval_hours}" -s "${initial_start_date}" -q "${query_db_interval}" -r "${LOG_DIR}" -e "${total_results_count}" --api-version="${api_version}" --scheme="${scheme}" ${api_key_arg} ${oc_server_arg} > >(tee -a ${LOG}) 2>&1 &"
+redacted_api_key_arg=""
+if [ -n "${IBMCLOUD_API_KEY}" ]; then
+	redacted_api_key_arg="--api-key=****${IBMCLOUD_API_KEY: -4}"
+fi
+echo "nohup ./run_bulk_scalability_test.sh -c "${CLUSTER_TYPE}" -f "${EXP_TYPE}" -a "${SERVER_IP_ADDR}" -p "${port}" -u "${num_exps}" -d "${num_days_of_res}" -n "${num_clients}" -m "${minutes_jump}" -i "${interval_hours}" -s "${initial_start_date}" -q "${query_db_interval}" -r "${LOG_DIR}" -e "${total_results_count}" --api-version="${api_version}" --scheme="${scheme}" ${redacted_api_key_arg} ${oc_server_arg} > >(tee -a ${LOG}) 2>&1 &"
 nohup ./run_bulk_scalability_test.sh -c "${CLUSTER_TYPE}" -f "${EXP_TYPE}" -a "${SERVER_IP_ADDR}" -p "${port}" -u "${num_exps}" -d "${num_days_of_res}" -n "${num_clients}" -m "${minutes_jump}" -i "${interval_hours}" -s "${initial_start_date}" -q "${query_db_interval}" -r "${LOG_DIR}" -e "${total_results_count}" --api-version="${api_version}" --scheme="${scheme}" ${api_key_arg} ${oc_server_arg} > >(tee -a ${LOG}) 2>&1 &
 
 wait $!

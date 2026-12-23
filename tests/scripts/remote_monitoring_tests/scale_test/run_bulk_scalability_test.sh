@@ -315,8 +315,12 @@ if [ -z "${api_version}" ]; then
 fi
 
 if [ -z "${scheme}" ]; then
-  scheme="http"
+  scheme="${KRUIZE_SCHEME:-http}"
 fi
+case "${scheme}" in
+  http|https) ;;
+  *) echo "Error: Invalid scheme '${scheme}'. Valid values are: http, https"; exit 1 ;;
+esac
 
 SCALE_LOG_DIR="${RESULTS_DIR}/scale_logs"
 mkdir -p "${SCALE_LOG_DIR}"

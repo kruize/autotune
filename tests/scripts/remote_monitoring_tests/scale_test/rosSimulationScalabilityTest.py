@@ -2,6 +2,7 @@ import argparse
 import copy
 import datetime
 import json
+import os
 import time
 
 import requests
@@ -115,7 +116,8 @@ if __name__ == "__main__":
     parser.add_argument('--minutesjump', type=int,
                         help='specify the time difference between the start time and end time of the interval.')
     parser.add_argument('--api-version', type=str, help='API version (v1/legacy)', default='legacy')
-    parser.add_argument('--scheme', type=str, help='URL scheme (http/https)', default='http')
+    parser.add_argument('--scheme', type=str, help='URL scheme (http/https)',
+                        default=os.environ.get('KRUIZE_SCHEME', 'http'))
 
     # parse the arguments from the command line
     args = parser.parse_args()

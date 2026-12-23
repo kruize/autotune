@@ -93,8 +93,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ -z "${scheme}" ]; then
-    scheme="http"
+    scheme="${KRUIZE_SCHEME:-http}"
 fi
+case "${scheme}" in
+    http|https) ;;
+    *) echo "Error: Invalid scheme '${scheme}'. Valid values are: http, https"; exit 1 ;;
+esac
 
 if [[ -z "$ip" || -z "$port" || -z "$count" || -z "$minutesjump" || -z "$name_prefix" ]]; then
     echo "Missing required arguments."
