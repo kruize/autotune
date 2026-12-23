@@ -10,12 +10,22 @@ sys.path.append("../../")
 
 from helpers.utils import get_metric_profile_dir
 
-def loadNSData():
-    json_file = open("./json_files/create_ns_exp.json", "r")
-    createdata = json.loads(json_file.read())
+def loadData(exptype):
+    if exptype == "container":
+         exp_json_file = "./json_files/create_exp.json"
+         res_json_file = "./json_files/results.json"
+    elif exptype == "namespace":
+        exp_json_file = "./json_files/create_ns_exp.json"
+        res_json_file = "./json_files/ns_results.json"
+    elif exptype == "gpucontainer":
+        exp_json_file = "./json_files/create_gpu_exp.json"
+        res_json_file = "./json_files/gpu_results.json"
 
-    json_file = open("./json_files/ns_results.json", "r")
-    data = json.loads(json_file.read())
+    with open(exp_json_file, 'r', encoding='utf-8') as exp_file:
+        create_data = json.load(exp_file)
+
+    with open(res_json_file, 'r', encoding='utf-8') as res_file:
+        data = json.load(res_file)
 
     performance_profile_dir = get_metric_profile_dir()
     profile_json_path = performance_profile_dir / 'resource_optimization_openshift.json'
@@ -23,28 +33,16 @@ def loadNSData():
     with open(profile_json_path, 'r', encoding='utf-8') as profile_file:
        profile_data = json.load(profile_file)
 
-    return (data, createdata, profile_data)
-
-def loadData():
-    json_file = open("./json_files/create_exp.json", "r")
-    createdata = json.loads(json_file.read())
-
-    json_file = open("./json_files/results.json", "r")
-    data = json.loads(json_file.read())
-    performance_profile_dir = get_metric_profile_dir()
-    profile_json_path = performance_profile_dir / 'resource_optimization_openshift.json'
-
-    with open(profile_json_path, 'r', encoding='utf-8') as profile_file:
-        profile_data = json.load(profile_file)
-
-    return (data, createdata, profile_data)
+    return (data, create_data, profile_data)
 
 def updateRecommendation(experiment_name, endDate):
     try:
         # Send the request with the payload
         payloadRecommendationURL = "%s?experiment_name=%s&interval_end_time=%s" % (
             updateRecommendationURL, experiment_name, endDate.strftime('%Y-%m-%dT%H:%M:%S.%fZ')[:-4] + 'Z')
+        print(f"calling POST API {payloadRecommendationURL}")
         response = requests.post(payloadRecommendationURL, data={}, headers=headers, timeout=timeout)
+
         # Check the response
         if response.status_code == 201:
             #data = response.json()
@@ -63,6 +61,7 @@ def updateRecommendation(experiment_name, endDate):
 def postResultsInBulk(expName, bulkData):
     json_payload = json.dumps(bulkData)
     try:
+        print(f"calling POST API {updateExpURL} with {len(bulkData)} datapoints")
         # Send the request with the payload
         response = requests.post(updateExpURL, data=json_payload, headers=headers, timeout=timeout)
         # Check the response
@@ -88,24 +87,33 @@ if __name__ == "__main__":
     parser.add_argument('--exptype', type=str, help='specify experiment type')
     parser.add_argument('--count', type=str,
                         help='specify input the number of experiments and corresponding results, separated by commas.')
-    parser.add_argument('--startdate', type=str, help='Specify start date and time in  "%Y-%m-%dT%H:%M:%S.%fZ" format.')
+    parser.add_argument('--startdate', type=str, help='Specify start date and time in "2026-01-10T00:00:00.000Z" format.')
     parser.add_argument('--minutesjump', type=int,
                         help='specify the time difference between the start time and end time of the interval.')
+    parser.add_argument('--api-version', type=str, help='API version (v1/legacy)', default='legacy')
 
     # parse the arguments from the command line
     args = parser.parse_args()
+    use_new_api = args.api_version.lower() == 'v1'
+    print("rosSimulationScalabilityTest :: api_version =", args.api_version)
     if args.port != 0:
         createExpURL = 'http://%s:%s/createExperiment' % (args.ip, args.port)
         updateExpURL = 'http://%s:%s/updateResults' % (args.ip, args.port)
         createProfileURL = 'http://%s:%s/createPerformanceProfile' % (args.ip, args.port)
         updateExpURL = 'http://%s:%s/updateResults' % (args.ip, args.port)
-        updateRecommendationURL = 'http://%s:%s/updateRecommendations' % (args.ip, args.port)
+        if use_new_api:
+            updateRecommendationURL = 'http://%s:%s/kruize/api/v1/recommendations' % (args.ip, args.port)
+        else:
+            updateRecommendationURL = 'http://%s:%s/updateRecommendations' % (args.ip, args.port)
     else:
         createExpURL = 'http://%s/createExperiment' % (args.ip)
         updateExpURL = 'http://%s/updateResults' % (args.ip)
         createProfileURL = 'http://%s/createPerformanceProfile' % (args.ip)
         updateExpURL = 'http://%s/updateResults' % (args.ip)
-        updateRecommendationURL = 'http://%s/updateRecommendations' % (args.ip)
+        if use_new_api:
+            updateRecommendationURL = 'http://%s/kruize/api/v1/recommendations' % (args.ip)
+        else:
+            updateRecommendationURL = 'http://%s/updateRecommendations' % (args.ip)
 
     expnameprfix = args.name
     exptype = args.exptype
@@ -116,10 +124,8 @@ if __name__ == "__main__":
         'Content-Type': 'application/json'
     }
     timeout = (60, 60)
-    if exptype == "container":
-        data, createdata, profile_data = loadData()
-    elif exptype == "namespace":
-        data, createdata, profile_data = loadNSData()
+
+    data, createdata, profile_data = loadData(exptype)
 
     if args.startdate:
         print(args.startdate)
@@ -137,6 +143,7 @@ if __name__ == "__main__":
 
     # Create a performance profile
     profile_json_payload = json.dumps(profile_data)
+    print(f"calling POST API {createProfileURL}")
     response = requests.post(createProfileURL, data=profile_json_payload, headers=headers)
     if response.status_code == 201:
         if debug: print('Request successful!')
@@ -151,6 +158,9 @@ if __name__ == "__main__":
     # Create experiment and post results
     start_time = time.time()
     for i in range(1, expcount + 1):
+        createExp_elapsed_time = 0.0
+        bulkDataPost_elapsed_time = 0.0
+        updateRec_elapsed_time = 0.0
         try:
             successfulCnt = 0
             experiment_name = "%s_%s" % (expnameprfix, i)
@@ -159,8 +169,9 @@ if __name__ == "__main__":
             # Create experiment
             #requests.post(createProfileURL, data=profile_json_payload, headers=headers)
             createExp_start_time = time.time()
+            print(f"calling POST API {createExpURL}")
             response = requests.post(createExpURL, data=create_json_payload, headers=headers, timeout=timeout)
-            createExp_elapsed_time = time.time() -createExp_start_time
+            createExp_elapsed_time = time.time() - createExp_start_time
             j = 0
             if args.startdate:
                 data['interval_end_time'] = args.startdate

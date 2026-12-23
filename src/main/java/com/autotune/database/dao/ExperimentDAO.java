@@ -4,11 +4,9 @@ import com.autotune.analyzer.kruizeObject.KruizeObject;
 import com.autotune.analyzer.serviceObjects.KubernetesAPIObject;
 import com.autotune.analyzer.utils.AnalyzerConstants;
 import com.autotune.common.data.ValidationOutputData;
+import com.autotune.database.helper.RecommendationResultRow;
 import com.autotune.database.table.*;
-import com.autotune.database.table.lm.KruizeBulkJobEntry;
-import com.autotune.database.table.lm.KruizeLMExperimentEntry;
-import com.autotune.database.table.lm.KruizeLMMetadataProfileEntry;
-import com.autotune.database.table.lm.KruizeLMRecommendationEntry;
+import com.autotune.database.table.lm.*;
 
 import java.sql.Timestamp;
 import java.util.List;
@@ -44,6 +42,15 @@ public interface ExperimentDAO {
 
     // Update Metadata Profile to DB
     public ValidationOutputData updateMetadataProfileToDB(KruizeLMMetadataProfileEntry kruizeMetadataProfileEntry);
+
+    // Add Layer to DB
+    public ValidationOutputData addLayerToDB(KruizeLMLayerEntry kruizeLayerEntry);
+
+    // If Kruize restarts load all layers
+    List<KruizeLMLayerEntry> loadAllLayers() throws Exception;
+
+    // Load a single Layer based on layer name
+    List<KruizeLMLayerEntry> loadLayerByName(String layerName) throws Exception;
 
     // Add DataSource to DB
     ValidationOutputData addDataSourceToDB(KruizeDataSourceEntry kruizeDataSourceEntry, ValidationOutputData validationOutputData);
@@ -93,6 +100,13 @@ public interface ExperimentDAO {
     // Load all results for a particular experimentName
 
     List<KruizeResultsEntry> loadResultsByExperimentName(String experimentName, String cluster_name, Timestamp interval_start_time, Timestamp interval_end_time) throws Exception;
+
+    /**
+     * JDBC fetch of the columns the recommendation hydrate reads. Same predicates as
+     * {@link #loadResultsByExperimentName} when both timestamps are set. A null bound
+     * returns an empty list.
+     */
+    List<RecommendationResultRow> loadRecommendationResultRows(String experimentName, String cluster_name, Timestamp interval_start_time, Timestamp interval_end_time) throws Exception;
 
     // Load all recommendations of a particular experiment
     List<KruizeRecommendationEntry> loadRecommendationsByExperimentName(String experimentName) throws Exception;
@@ -161,4 +175,24 @@ public interface ExperimentDAO {
     void deleteBulkJobByID(String jobId);
 
     boolean updateExperimentDates(Set<String> experimentNames, Timestamp currentTimestamp) throws Exception;
+
+    // Delete performance profile
+    ValidationOutputData deletePerformanceProfileByName(String perfProfileName) throws Exception;
+
+    Long getExperimentsCountFromDBByProfileName(String perfProfileName) throws Exception;
+
+    ValidationOutputData updatePerformanceProfileInDB(KruizePerformanceProfileEntry kruizePerformanceProfileEntry);
+
+    // Bulk Config operations
+    ValidationOutputData addBulkConfigToDB(KruizeBulkConfigEntry kruizeBulkConfigEntry);
+
+    KruizeBulkConfigEntry loadBulkConfigByName(String configName) throws Exception;
+
+    List<KruizeBulkConfigEntry> loadAllBulkConfigs() throws Exception;
+
+    ValidationOutputData updateBulkConfigToDB(KruizeBulkConfigEntry kruizeBulkConfigEntry);
+
+    ValidationOutputData deleteBulkConfigByName(String configName);
+
+    List<KruizeBulkConfigEntry> loadEnabledBulkConfigs() throws Exception;
 }

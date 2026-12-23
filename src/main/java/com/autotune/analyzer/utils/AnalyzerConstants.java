@@ -16,6 +16,8 @@
 package com.autotune.analyzer.utils;
 
 import com.autotune.utils.KruizeConstants;
+import com.autotune.utils.Utils;
+import com.fasterxml.jackson.annotation.JsonCreator;
 
 import java.util.Map;
 import java.util.*;
@@ -71,6 +73,7 @@ public class AnalyzerConstants {
     public static final String MEASUREMENT_DURATION_IN_MIN_VARAIBLE = "$MEASUREMENT_DURATION_IN_MIN$";
     public static final String WORKLOAD_VARIABLE = "$WORKLOAD$";
     public static final String WORKLOAD_TYPE_VARIABLE = "$WORKLOAD_TYPE$";
+    public static final String UNSUPPORTED_WORKLOAD_TYPES_VARIABLE = "$UNSUPPORTED_WORKLOAD_TYPES$";
     public static final String API_VERSION = "apiVersion";
     public static final String KIND = "kind";
     public static final String RESOURCE_VERSION = "resourceVersion";
@@ -105,6 +108,11 @@ public class AnalyzerConstants {
     public static final String METADATA_PROFILE = "metadataProfile";
     public static final String WORKLOAD = "workload";
     public static final String CONTAINER = "container";
+
+    // Exact name of the label-filter workload query entry in the metadata profile.
+    // Used to look up the specialised workloadsWithPodLabelFilter entry when pod label filtering is active.
+    public static final String WORKLOAD_METADATA_QUERY_WITH_LABEL_FILTER = "workloadsWithPodLabelFilter";
+
     public static final int DEFAULT_MEASUREMENT_DURATION_INT = 15;
     public static final String KRUIZE_PROFILE_FILTER = "kruize";
     public static final String NAMESPACE_PROFILE_FILTER = "openshift-tuning|monitoring";
@@ -112,6 +120,10 @@ public class AnalyzerConstants {
     public static final String WORKLOAD_FILTER_IDENTIFIER = ", %s=\"%s\"";
     public static final String METADATA_PROFILE_QUERY_MATCHER = "sum by \\((.*?)\\)";
     public static final String COMMA_SPACE_REGEX = "\\s*,\\s*";
+    public static final String RM = "rm";
+    public static final String LM = "lm";
+    public static final String VENDOR = "vendor";
+    public static final String RUNTIME = "runtime";
 
     private AnalyzerConstants() {
     }
@@ -153,7 +165,46 @@ public class AnalyzerConstants {
         NVIDIA_GPU_PARTITION_2_CORES_10GB("nvidia.com/mig-2g.10gb"),
         NVIDIA_GPU_PARTITION_3_CORES_20GB("nvidia.com/mig-3g.20gb"),
         NVIDIA_GPU_PARTITION_4_CORES_20GB("nvidia.com/mig-4g.20gb"),
-        NVIDIA_GPU_PARTITION_7_CORES_40GB("nvidia.com/mig-7g.40gb");
+        NVIDIA_GPU_PARTITION_7_CORES_40GB("nvidia.com/mig-7g.40gb"),
+
+        // H200 related partitions
+        NVIDIA_GPU_PARTITION_1_CORE_18GB("nvidia.com/mig-1g.18gb"),
+        NVIDIA_GPU_PARTITION_1_CORE_35GB("nvidia.com/mig-1g.35gb"),
+        NVIDIA_GPU_PARTITION_2_CORES_35GB("nvidia.com/mig-2g.35gb"),
+        NVIDIA_GPU_PARTITION_3_CORES_71GB("nvidia.com/mig-3g.71gb"),
+        NVIDIA_GPU_PARTITION_4_CORES_71GB("nvidia.com/mig-4g.71gb"),
+        NVIDIA_GPU_PARTITION_7_CORES_141GB("nvidia.com/mig-7g.141gb"),
+
+        // B200 related partitions
+        NVIDIA_GPU_PARTITION_1_CORE_23GB("nvidia.com/mig-1g.23gb"),
+        NVIDIA_GPU_PARTITION_1_CORE_45GB("nvidia.com/mig-1g.45gb"),
+        NVIDIA_GPU_PARTITION_2_CORES_45GB("nvidia.com/mig-2g.45gb"),
+        NVIDIA_GPU_PARTITION_3_CORES_90GB("nvidia.com/mig-3g.90gb"),
+        NVIDIA_GPU_PARTITION_4_CORES_90GB("nvidia.com/mig-4g.90gb"),
+        NVIDIA_GPU_PARTITION_7_CORES_180GB("nvidia.com/mig-7g.180gb"),
+
+        // RTX PRO 5000 Blackwell related partitions
+        NVIDIA_GPU_PARTITION_1_CORE_12GB("nvidia.com/mig-1g.12gb"),
+        NVIDIA_GPU_PARTITION_2_CORES_24GB_ME("nvidia.com/mig-2g.24gb-me"),
+        NVIDIA_GPU_PARTITION_4_CORES_48GB_GFX("nvidia.com/mig-4g.48gb+gfx"),
+
+        // RTX PRO 6000 Blackwell related partitions
+        NVIDIA_GPU_PARTITION_1_CORE_24GB_GFX("nvidia.com/mig-1g.24gb+gfx"),
+        NVIDIA_GPU_PARTITION_2_CORES_48GB_GFX("nvidia.com/mig-2g.48gb+gfx"),
+        NVIDIA_GPU_PARTITION_4_CORES_96GB_GFX("nvidia.com/mig-4g.96gb+gfx"),
+
+        // H100 94GB related partitions
+        NVIDIA_GPU_PARTITION_1_CORE_24GB("nvidia.com/mig-1g.24gb"),
+        NVIDIA_GPU_PARTITION_2_CORES_24GB("nvidia.com/mig-2g.24gb"),
+        NVIDIA_GPU_PARTITION_3_CORES_47GB("nvidia.com/mig-3g.47gb"),
+        NVIDIA_GPU_PARTITION_4_CORES_47GB("nvidia.com/mig-4g.47gb"),
+        NVIDIA_GPU_PARTITION_7_CORES_94GB("nvidia.com/mig-7g.94gb"),
+
+        // H100 96GB related partitions
+        NVIDIA_GPU_PARTITION_3_CORES_48GB("nvidia.com/mig-3g.48gb"),
+        NVIDIA_GPU_PARTITION_4_CORES_48GB("nvidia.com/mig-4g.48gb"),
+        NVIDIA_GPU_PARTITION_7_CORES_96GB("nvidia.com/mig-7g.96gb");
+
 
         private final String value;
 
@@ -175,6 +226,22 @@ public class AnalyzerConstants {
     public enum ResourceSetting {
         requests,
         limits
+    }
+
+    public enum RuntimesSetting {
+        env
+    }
+
+    public enum ConfigType {
+        REQUESTS(ResourceSetting.requests),
+        LIMITS(ResourceSetting.limits),
+        ENV(RuntimesSetting.env);
+
+        private final Enum<?> sourceEnum;
+
+        ConfigType(Enum<?> sourceEnum) {
+            this.sourceEnum = sourceEnum;
+        }
     }
 
     public enum PersistenceType {
@@ -222,7 +289,10 @@ public class AnalyzerConstants {
         namespaceMaxDate,
         acceleratorCoreUsage,
         acceleratorMemoryUsage,
-        acceleratorFrameBufferUsage
+        acceleratorFrameBufferUsage,
+        jvmInfo,
+        jvmInfoTotal,
+        podCount
     }
 
     public enum K8S_OBJECT_TYPES {
@@ -233,6 +303,8 @@ public class AnalyzerConstants {
         REPLICATION_CONTROLLER,
         DAEMONSET,
         JOB,
+        CONFIGMAP,
+        CATALOGSOURCE,
     }
 
     public enum RegisterRecommendationModelStatus {
@@ -262,7 +334,17 @@ public class AnalyzerConstants {
         CONTAINER,  // For container-level experiments
         NAMESPACE,  // For namespace-level experiments
         CLUSTER,    // For cluster-wide experiments
-        WORKLOAD // For application-specific experiments
+        WORKLOAD; // For application-specific experiments
+
+        @JsonCreator
+        public static ExperimentType fromString(String value) {
+            if (value == null || value.trim().isEmpty()) return null;
+            try {
+                return ExperimentType.valueOf(value.trim().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
     }
 
     /**
@@ -320,6 +402,7 @@ public class AnalyzerConstants {
     }
 
     public enum MetadataProfileQueryIdentifier {
+    // TODO: We're restricting the query identifiers to only container, namespace and workload for now. In the future, we can add more query identifiers.
         NAMESPACE_QUERY_IDENTIFIER(new LinkedHashSet<>(List.of("namespace"))),
 
         WORKLOAD_QUERY_IDENTIFIER(new LinkedHashSet<>(List.of("namespace", "workload", "workload_type"))),
@@ -336,6 +419,18 @@ public class AnalyzerConstants {
             return expectedIdentifiers;
         }
     }
+
+    public enum OperationType {
+        CREATE, UPDATE
+    }
+
+    public enum LayerConversionSection {
+        BASIC_FIELDS,
+        METADATA,
+        LAYER_PRESENCE,
+        TUNABLES
+    }
+
 
     /**
      * Validates if the metricName to be updated has supported prefix like namespace, workload, container.
@@ -373,6 +468,12 @@ public class AnalyzerConstants {
             public static final String A100_80_GB = "A100-80GB";
             public static final String A100_40_GB = "A100-40GB";
             public static final String H100_80_GB = "H100-80GB";
+            public static final String H100_94_GB = "H100-94GB";
+            public static final String H100_96_GB = "H100-96GB";
+            public static final String H200_141_GB = "H200-141GB";
+            public static final String B200_180_GB = "B200-180GB";
+            public static final String BW_RTX_PRO_5000_48_GB = "RTX-PRO-5000-48GB";
+            public static final String BW_RTX_PRO_6000_96_GB = "RTX-PRO-6000-96GB";
 
             private SupportedAccelerators() {
 
@@ -387,12 +488,52 @@ public class AnalyzerConstants {
             public static final String PROFILE_3G_20GB = "3g.20gb";
             public static final String PROFILE_4G_20GB = "4g.20gb";
             public static final String PROFILE_7G_40GB = "7g.40gb";
+
             // A100 80GB & H100 80GB Profiles
             public static final String PROFILE_1G_20GB = "1g.20gb";
             public static final String PROFILE_2G_20GB = "2g.20gb";
             public static final String PROFILE_3G_40GB = "3g.40gb";
             public static final String PROFILE_4G_40GB = "4g.40gb";
             public static final String PROFILE_7G_80GB = "7g.80gb";
+
+            // H200 Profiles
+            public static final String H200_PROFILE_1G_18GB = "1g.18gb";
+            public static final String H200_PROFILE_1G_35GB = "1g.35gb";
+            public static final String H200_PROFILE_2G_35GB = "2g.35gb";
+            public static final String H200_PROFILE_3G_71GB = "3g.71gb";
+            public static final String H200_PROFILE_4G_71GB = "4g.71gb";
+            public static final String H200_PROFILE_7G_141GB = "7g.141gb";
+
+            // B200 Profiles
+            public static final String B200_PROFILE_1G_23GB = "1g.23gb";
+            public static final String B200_PROFILE_1G_45GB = "1g.45gb";
+            public static final String B200_PROFILE_2G_45GB = "2g.45gb";
+            public static final String B200_PROFILE_3G_90GB = "3g.90gb";
+            public static final String B200_PROFILE_4G_90GB = "4g.90gb";
+            public static final String B200_PROFILE_7G_180GB = "7g.180gb";
+
+            // RTX PRO 5000 Blackwell Profiles
+            public static final String RTX_PRO_5000_PROFILE_1G_12GB = "1g.12gb-me";
+            public static final String RTX_PRO_5000_PROFILE_2G_24GB = "2g.24gb-me";
+            public static final String RTX_PRO_5000_PROFILE_4G_48GB = "4g.48gb+gfx";
+
+            // RTX PRO 6000 Blackwell Profiles
+            public static final String RTX_PRO_6000_PROFILE_1G_24GB = "1g.24gb+gfx";
+            public static final String RTX_PRO_6000_PROFILE_2G_48GB = "2g.48gb+gfx";
+            public static final String RTX_PRO_6000_PROFILE_4G_96GB = "4g.96gb+gfx";
+
+            // H100 94 GB Profiles
+            public static final String H100_PROFILE_1G_12GB = "1g.12gb";
+            public static final String H100_PROFILE_1G_24GB = "1g.24gb";
+            public static final String H100_PROFILE_2G_24GB = "2g.24gb";
+            public static final String H100_PROFILE_3G_47GB = "3g.47gb";
+            public static final String H100_PROFILE_4G_47GB = "4g.47gb";
+            public static final String H100_PROFILE_7G_94GB = "7g.94gb";
+
+            // H100 96 GB Profiles
+            public static final String H100_PROFILE_3G_48GB = "3g.48gb";
+            public static final String H100_PROFILE_4G_48GB = "4g.48gb";
+            public static final String H100_PROFILE_7G_96GB = "7g.96gb";
 
             private AcceleratorProfiles() {
 
@@ -407,7 +548,23 @@ public class AnalyzerConstants {
             public static final String UNIT_GB = "GB";
             public static final String GB_40 = "40" + UNIT_GB;
             public static final String GB_80 = "80" + UNIT_GB;
+            public static final String GB_141 =  "141" + UNIT_GB;
+            public static final String GB_94 =  "94" + UNIT_GB;
+            public static final String GB_96 =  "96" + UNIT_GB;
 
+        }
+
+        public static final class AcceleratorNameTokens {
+            private AcceleratorNameTokens() {}
+
+            public static final String A100 = "A100";
+            public static final String H100 = "H100";
+            public static final String H200 = "H200";
+            public static final String RTX = "RTX";
+            public static final String B200 = "B200";
+            public static final String PRO = "PRO";
+            public static final String RTX_5000 = "5000";
+            public static final String RTX_6000 = "6000";
         }
 
         public static final class AcceleratorAutoscalerLabels {
@@ -417,6 +574,12 @@ public class AnalyzerConstants {
 
             public static final String CONTROLLER_UID = "controller-uid";
             public static final String BATCH_CONTROLLER_UID = "batch.kubernetes.io/controller-uid";
+        }
+
+        public static final class AcceleratorLogs {
+            private AcceleratorLogs() {}
+
+            public static final String UNSUPPORTED_ACCELERATOR = "Unsupported accelerator detected: {}";
         }
     }
 
@@ -468,6 +631,7 @@ public class AnalyzerConstants {
         public static final String QUERY_VARIABLE = "For query_variable: ";
         public static final String CLUSTER_NAME = "cluster_name";
         public static final String QUERY_VARIABLES = "query_variables";
+        public static final String JVM_METADATA = "jvm_metadata";
 
         private AutotuneObjectConstants() {
         }
@@ -481,27 +645,22 @@ public class AnalyzerConstants {
         public static final String METADATA = "metadata";
         public static final String NAMESPACE = "namespace";
         public static final String DATASOURCE = "datasource";
+        public static final String LAYER_NAME = "layer_name";
         public static final String LAYER_PRESENCE = "layer_presence";
         public static final String PRESENCE = "presence";
         public static final String LABEL = "label";
         public static final String QUERY_VARIABLES = "query_variables";
         public static final String VALUE = "value";
-        public static final String LAYER_NAME = "layer_name";
         public static final String DETAILS = "details";
-        public static final String LAYER_DETAILS = "layer_details";
-        public static final String LAYER_LEVEL = "layer_level";
         public static final String TUNABLES = "tunables";
         public static final String QUERIES = "queries";
         public static final String NAME = "name";
-        public static final String TUNABLE_NAME = "tunable_name";
-        public static final String TUNABLE_VALUE = "tunable_value";
         public static final String QUERY = "query";
         public static final String KEY = "key";
         public static final String VALUE_TYPE = "value_type";
         public static final String UPPER_BOUND = "upper_bound";
         public static final String LOWER_BOUND = "lower_bound";
         public static final String CATEGORICAL_TYPE = "categorical";
-        public static final String TUNABLE_CHOICES = "choices";
         public static final String TRUE = "true";
         public static final String FALSE = "false";
         public static final String DOUBLE = "double";
@@ -519,12 +678,96 @@ public class AnalyzerConstants {
         public static final String LAYER_CONTAINER = "container";
         public static final String LAYER_HOTSPOT = "hotspot";
         public static final String LAYER_QUARKUS = "quarkus";
-        public static final String LAYER_OPENJ9 = "openj9";
+        public static final String LAYER_SEMERU = "semeru";
         public static final String LAYER_NODEJS = "nodejs";
 
         private AutotuneConfigConstants() {
         }
 
+    }
+
+    /**
+     * Contains constants related to KruizeLayer presence detection
+     */
+    public static final class LayerConstants {
+
+        /**
+         * Enum for different types of layer presence detection
+         */
+        public enum PresenceType {
+            ALWAYS,
+            QUERY,
+            LABEL
+        }
+
+        public static final String DEFAULT_PRESENCE = "always";
+
+        // PromQL label names used in query-based presence detection
+        public static final String LABEL_NAMESPACE = "namespace";
+        public static final String LABEL_CONTAINER = "container";
+
+        // Supported Layers
+        public static final String CONTAINER_LAYER = "container";
+        public static final String HOTSPOT_LAYER = "hotspot";
+        public static final String QUARKUS_LAYER = "quarkus";
+        public static final String SEMERU_LAYER = "semeru";
+
+        public static final List<String> SUPPORTED_LAYERS = Arrays.asList(
+                CONTAINER_LAYER,
+                HOTSPOT_LAYER,
+                QUARKUS_LAYER,
+                SEMERU_LAYER
+        );
+
+        /**
+         * Log messages for layer detection operations
+         */
+        public static final class LogMessages {
+            // Error messages
+            public static final String CONTAINER_NAME_NULL_OR_EMPTY = "Container name cannot be null or empty";
+            public static final String NAMESPACE_NULL_OR_EMPTY = "Namespace cannot be null or empty";
+
+            // Layer detection log messages
+            public static final String ERROR_DETECTING_LAYER = "Error detecting layer '{}': {}";
+            public static final String NO_LAYERS_DETECTED = "No layers detected for container '{}' in namespace '{}'";
+            public static final String LAYERS_DETECTED = "Detected {} layer(s) for container '{}': {}";
+            public static final String DETECTING_LAYERS = "Detecting layers for container '{}' in namespace '{}'";
+            public static final String LAYER_DETECTED = "Detected layer: '{}' for container '{}'";
+            public static final String LAYER_NOT_DETECTED = "Layer '{}' not detected for container '{}'";
+            public static final String NO_PRESENCE_DETECTOR = "Layer '{}' has no presence detector configured, skipping";
+            public static final String LABEL_BASED_PRESENCE_NOT_IMPLEMENTED = "Skipping layer '{}' configured with LabelBasedPresence: label-based presence detection is not yet implemented; this layer will not be auto-detected";
+            public static final String NO_LAYERS_IN_DB = "No layers found in database";
+            public static final String LOADED_LAYERS_FROM_DB = "Loaded {} layers from database";
+            public static final String FAILED_TO_LOAD_LAYERS = "Failed to load layers from database";
+
+            // QueryBasedPresence log messages
+            public static final String NO_QUERIES_DEFINED = "No queries defined for layer presence detection";
+            public static final String NULL_QUERY_ENCOUNTERED = "Encountered null query in layer presence queries, skipping";
+            public static final String DATASOURCE_NOT_FOUND = "Datasource '{}' not found in collection";
+            public static final String NO_OPERATOR_AVAILABLE = "No operator available for datasource '{}'";
+            public static final String EXECUTING_QUERY = "Executing layer detection query: {}";
+            public static final String LAYER_DETECTED_VIA_QUERY = "Layer detected via query in namespace '{}', container '{}'";
+            public static final String ERROR_EXECUTING_QUERY = "Error executing layer presence query for datasource '{}'";
+
+            // Tunable Spec messages
+            public static final String LAYER_NAME_N_TUNABLE_NAME_NOT_NULL = "layerName and tunableName must not be null";
+            public static final String LAYER_NAME_NOT_NULL = "layerName must not be null or empty";
+            public static final String TUNABLE_NAME_NOT_NULL = "tunableName must not be null or empty";
+
+            // Query validation log messages
+            public static final String QUERY_VALIDATION_NO_DATASOURCES = "No datasources available for query validation";
+            public static final String QUERY_VALIDATION_SKIP_NO_OPERATOR = "No operator available for datasource provider '{}', skipping datasource '{}'";
+            public static final String QUERY_VALIDATION_VALIDATING_SYNTAX = "Validating query syntax: {}";
+            public static final String QUERY_VALIDATION_SYNTAX_SUCCESS = "Query syntax validation successful for query: {}";
+            public static final String QUERY_VALIDATION_SYNTAX_FAILED = "Query validation failed for query '%s': %s";
+            public static final String QUERY_VALIDATION_COMPLETE = "Query syntax validation completed successfully for layer: {}";
+
+            private LogMessages() {
+            }
+        }
+
+        private LayerConstants() {
+        }
     }
 
     /**
@@ -538,11 +781,7 @@ public class AnalyzerConstants {
         public static final String DEPLOYMENTS = "deployments";
         public static final String DEPLOYMENT_NAME = "deployment_name";
         public static final String NAMESPACE = "namespace";
-        public static final String STACKS = "stacks";
-        public static final String STACK_NAME = "stack_name";
         public static final String CONTAINER_NAME = "container_name";
-        public static final String LAYER_DETAILS = "layer_details";
-        public static final String LAYERS = "layers";
         public static final String QUERY_URL = "query_url";
         public static final String TRAINING = "training";
         public static final String PRODUCTION = "production";
@@ -571,6 +810,7 @@ public class AnalyzerConstants {
         public static final String VERBOSE = "verbose";
         public static final String FALSE = "false";
         public static final String RM = "rm";
+        public static final String PERF_PROFILE_NAME = "name";
 
         private ServiceConstants() {
         }
@@ -716,6 +956,7 @@ public class AnalyzerConstants {
         public static final String SOURCE = "source";
         public static final String PERFORMANCE_PROFILE_PKG = "com.autotune.analyzer.performanceProfiles.PerformanceProfileInterface.";
         public static final String DEFAULT_PROFILE = "default";
+        public static final Double ZERO_VALUE = 0.0;
 
         //Metric profile constants
         public static final String DEFAULT_API_VERSION = "recommender.com/v1";
@@ -752,7 +993,6 @@ public class AnalyzerConstants {
         public static final String PROFILE_VERSION = "profileVersion";
         public static final String METADATA = "metadata";
         public static final String K8STYPE = "k8sType";
-        public static final String ADDITIONAL_LABEL = "ADDITIONAL_LABEL";
     }
 
     public static final class CommonProfileMsgs {
@@ -775,6 +1015,9 @@ public class AnalyzerConstants {
             public static final String REPLICATION_CONTROLLER = "replicationController";
             public static final String DAEMONSET = "daemonset";
             public static final String JOB = "job";
+            public static final String CONFIGMAP = "ConfigMap";
+            public static final String CATALOGSOURCE = "CatalogSource";
+
 
             private Types() {
 
@@ -834,8 +1077,9 @@ public class AnalyzerConstants {
         public static final class APIVersionConstants {
             public static final String CURRENT_CREATE_EXPERIMENT_VERSION = "v2.0";
             public static final String CURRENT_UPDATE_RESULTS_VERSION = "v2.0";
-            public static final String CURRENT_LIST_RECOMMENDATIONS_VERSION = "v2.0";
-            public static final String CURRENT_UPDATE_RECOMMENDATIONS_VERSION = "v2.0";
+            public static final String CURRENT_LIST_RECOMMENDATIONS_VERSION = "v3.0";
+            public static final String CURRENT_UPDATE_RECOMMENDATIONS_VERSION = "v3.0";
+            public static final String CURRENT_RECOMMENDATIONS_API_VERSION = "v1.0";
 
             private APIVersionConstants() {
 
@@ -898,5 +1142,47 @@ public class AnalyzerConstants {
 
             }
         }
+    }
+
+    /**
+     * K8S object types excluded from local monitoring metadata discovery. It is used to build the
+     * {@code $UNSUPPORTED_WORKLOAD_TYPES$} filter.
+     * The types remote monitoring createExperiment accepts are the ones {@link Utils#getApproriateK8sObjectType(String)}
+     * resolves, and this list is the complement of that set with one known exception:
+     * DeploymentConfig is excluded from local discovery (deprecated from OpenShift 4.14) but createExperiment still
+     * accepts it, so {@code /listK8sObjects} (which reports createExperiment's accepted types) still lists it.
+     */
+    public static final List<K8S_OBJECT_TYPES> UNSUPPORTED_K8S_OBJECT_TYPES = List.of(K8S_OBJECT_TYPES.DEPLOYMENT_CONFIG, K8S_OBJECT_TYPES.CONFIGMAP, K8S_OBJECT_TYPES.CATALOGSOURCE);
+
+    /**
+     * Returns a PromQL filter string for unsupported workload types.
+     * This method generates a filter that excludes workload types not supported by Kruize
+     * (see {@link #UNSUPPORTED_K8S_OBJECT_TYPES}).
+     * Uses case-insensitive regex matching to handle different naming conventions from various data sources.
+     *
+     * @return A string in the format 'workload_type!~"(?i)type1", workload_type!~"(?i)type2"'
+     *         or empty string if all types are supported
+     * @throws IllegalArgumentException if an unsupported type has no string mapping, as the resulting
+     *         filter would otherwise silently exclude the literal string "null"
+     */
+    public static String getUnsupportedWorkloadTypesFilter() {
+        // Build the filter string with case-insensitive regex matching
+        StringBuilder filter = new StringBuilder();
+        for (K8S_OBJECT_TYPES type : UNSUPPORTED_K8S_OBJECT_TYPES) {
+            // Use regex with case-insensitive flag to match any case variation
+            // This handles: DeploymentConfig, deploymentConfig, deploymentconfig, etc.
+            String typeString = Utils.getAppropriateK8sObjectTypeString(type);
+            if (null == typeString) {
+                throw new IllegalArgumentException("No workload type string mapping found for unsupported K8S object type: " + type);
+            }
+            if (!filter.isEmpty()) {
+                filter.append(", ");
+            }
+            filter.append("workload_type!~").append("\"(?i)").append(typeString).append("\"");
+        }
+        
+        // Add leading comma for chaining with other filters in PromQL selectors
+        String result = filter.toString();
+        return result.isEmpty() ? "" : ", " + result;
     }
 }

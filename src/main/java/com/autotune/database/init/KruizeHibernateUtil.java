@@ -16,9 +16,18 @@
 package com.autotune.database.init;
 
 
-import com.autotune.database.table.*;
+import com.autotune.database.table.KruizeAuthenticationEntry;
+import com.autotune.database.table.KruizeDataSourceEntry;
+import com.autotune.database.table.KruizeDSMetadataEntry;
+import com.autotune.database.table.KruizeExperimentEntry;
+import com.autotune.database.table.KruizeMetricProfileEntry;
+import com.autotune.database.table.KruizePerformanceProfileEntry;
+import com.autotune.database.table.KruizeRecommendationEntry;
+import com.autotune.database.table.KruizeResultsEntry;
+import com.autotune.database.table.lm.KruizeBulkConfigEntry;
 import com.autotune.database.table.lm.KruizeBulkJobEntry;
 import com.autotune.database.table.lm.KruizeLMExperimentEntry;
+import com.autotune.database.table.lm.KruizeLMLayerEntry;
 import com.autotune.database.table.lm.KruizeLMMetadataProfileEntry;
 import com.autotune.database.table.lm.KruizeLMRecommendationEntry;
 import com.autotune.operator.KruizeDeploymentInfo;
@@ -56,6 +65,10 @@ public class KruizeHibernateUtil {
             configuration.setProperty("hibernate.hbm2ddl.auto", KruizeDeploymentInfo.settings_hibernate_hbm2ddl_auto);
             configuration.setProperty("hibernate.show_sql", KruizeDeploymentInfo.settings_hibernate_show_sql);
             configuration.setProperty("hibernate.jdbc.time_zone", KruizeDeploymentInfo.settings_hibernate_time_zone);
+            // JDBC batching for bulk updateResults inserts (assigned composite IDs; no IDENTITY).
+            configuration.setProperty("hibernate.jdbc.batch_size", KruizeDeploymentInfo.settings_hibernate_jdbc_batch_size);
+            configuration.setProperty("hibernate.order_inserts", KruizeDeploymentInfo.settings_hibernate_order_inserts);
+            configuration.setProperty("hibernate.order_updates", KruizeDeploymentInfo.settings_hibernate_order_updates);
             configuration.addAnnotatedClass(KruizeExperimentEntry.class);
             configuration.addAnnotatedClass(KruizeResultsEntry.class);
             configuration.addAnnotatedClass(KruizeRecommendationEntry.class);
@@ -69,6 +82,8 @@ public class KruizeHibernateUtil {
                 configuration.addAnnotatedClass(KruizeAuthenticationEntry.class);
                 configuration.addAnnotatedClass(KruizeLMMetadataProfileEntry.class);
                 configuration.addAnnotatedClass(KruizeBulkJobEntry.class);
+                configuration.addAnnotatedClass(KruizeBulkConfigEntry.class);
+                configuration.addAnnotatedClass(KruizeLMLayerEntry.class);
             }
             LOGGER.info("DB is trying to connect to {}", connectionURL);
             sfTemp = configuration.buildSessionFactory();

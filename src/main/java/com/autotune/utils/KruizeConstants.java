@@ -21,9 +21,11 @@ import com.autotune.analyzer.kruizeObject.CreateExperimentConfigBean;
 import com.autotune.analyzer.recommendations.model.RecommendationTunables;
 import com.autotune.analyzer.serviceObjects.BulkJobStatus;
 import com.autotune.analyzer.utils.AnalyzerConstants;
-import org.apache.kafka.common.protocol.types.Field;
 
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
@@ -73,6 +75,9 @@ public class KruizeConstants {
         public static final String UPDATE_RECOMMENDATIONS_FAILURE = "UpdateRecommendations API failure response, experiment_name: %s and intervalEndTimeStr : %s";
         public static final String UPDATE_RECOMMENDATIONS_RESPONSE = "Update Recommendation API response: %s";
         public static final String UPDATE_RECOMMENDATIONS_FAILURE_MSG = "UpdateRecommendations API failed for experiment_name: %s and intervalEndTimeStr : %s due to %s";
+        public static final String PERFORMANCE_PROFILE_CREATE_SUCCESS = "Performance Profile : %s created successfully. View Performance Profiles at /listPerformanceProfiles";
+        public static final String PERFORMANCE_PROFILE_UPDATE_SUCCESS = "Performance Profile '%s' updated successfully to version %.1f. View Performance Profiles at /listPerformanceProfiles";
+        public static final String PERF_PROFILE_DELETION_SUCCESS = "Performance profile %s deleted successfully. View Performance Profiles at /listPerformanceProfiles";
     }
 
     public static class MetricProfileAPIMessages {
@@ -213,6 +218,7 @@ public class KruizeConstants {
         public static final String TEMPLATE = "template";
         public static final String JAVA_OPTIONS = "JAVA_OPTIONS";
         public static final String JDK_JAVA_OPTIONS = "JDK_JAVA_OPTIONS";
+        public static final String QUARKUS_THREAD_POOL_CORE_THREADS = "QUARKUS_THREAD_POOL_CORE_THREADS";
         public static final String ENV = "ENV";
         public static final String TRIAL_RUNNING = "--Trial Running--";
         public static final String RESULT_VALUE = "result_value";
@@ -303,6 +309,9 @@ public class KruizeConstants {
         public static final String DEVICE = "device";
         public static final String MODEL_NAME = "modelName";
         public static final String GPU_PROFILE = "GPU_I_PROFILE";
+        public static final String METRICS_INFO = "metrics_info";
+        public static final String POD_COUNT = "pod_count";
+        public static final String REPLICAS = "replicas";
 
         public static final String CREATION_DATE = "creation_date";
         public static final String UPDATE_DATE = "update_date";
@@ -477,6 +486,7 @@ public class KruizeConstants {
             public static final String CHECK_DATASOURCE_UPDATES = "Datasource {} already exists, Checking for updates...";
             public static final String DATASOURCE_AUTH_CHANGED = "Authentication details for datasource {} have changed. Checking if the datasource is serviceable with the new config...";
             public static final String DATASOURCE_AUTH_UNCHANGED = "No changes detected in the authentication details for datasource {}";
+            public static final String RUNTIMES_RECOMMENDATIONS_NOT_AVAILABLE = "Runtimes recommendations are unavailable for the provided datasource.";
 
             private DataSourceInfoMsgs() {
             }
@@ -491,6 +501,7 @@ public class KruizeConstants {
             public static final String DATASOURCE_SERVICEABLE = "Datasource is serviceable.";
             public static final String DATASOURCE_AUTH_ADDED_DB = "Auth details added to the DB successfully.";
             public static final String DATASOURCE_AUTH_UPDATED_DB = "Auth details updated in the DB successfully.";
+            public static final String DATASOURCE_ADD_SUMMARY = "Datasource add summary: successCount={}, failures={}";
 
             private DataSourceSuccessMsgs() {
             }
@@ -503,7 +514,7 @@ public class KruizeConstants {
             public static final String DATASOURCE_URL_SERVICENAME_BOTH_SET = "Datasource url and servicename both can not be set.";
             public static final String MISSING_DATASOURCE_SERVICENAME_AND_URL = "Datasource servicename and url both cannot be empty.";
             public static final String UNSUPPORTED_DATASOURCE_PROVIDER = "Datasource provider is invalid.";
-            public static final String DATASOURCE_NOT_SERVICEABLE = "Datasource is not serviceable.";
+            public static final String DATASOURCE_NOT_SERVICEABLE = "Datasource %s is not serviceable.";
             public static final String DATASOURCE_CONNECTION_FAILED = "Datasource connection refused or timed out.";
             public static final String DATASOURCE_DB_LOAD_FAILED = "Loading saved datasource {} details from db failed: {}";
             public static final String DATASOURCE_DB_AUTH_LOAD_FAILED = "Loading datasource {} AUTH details failed: {}";
@@ -516,10 +527,13 @@ public class KruizeConstants {
             public static final String MISSING_DATASOURCE_INFO = "Datasource is missing, add a valid Datasource";
             public static final String INVALID_DATASOURCE_INFO = "Datasource is either missing or is invalid: ";
             public static final String MISSING_DATASOURCE_AUTH = "Auth details are missing for datasource: {}";
-            public static final String DATASOURCE_AUTH_DB_INSERTION_FAILED = "Failed to add auth details to DB: {}";
+            public static final String DATASOURCE_AUTH_DB_INSERTION_FAILED = "Failed to add auth details to DB: %s";
             public static final String DATASOURCE_AUTH_DB_UPDATE_FAILED = "Failed to update auth details in the DB: {}";
             public static final String DATASOURCE_AUTH_UPDATE_INVALID = "The updated authentication configuration is invalid. Reverting to the previous configuration.";
             public static final String DATASOURCE_ACCESS_ERROR_MESSAGE = "An unexpected error occurred while accessing datasource {} details: {}";
+            public static final String NO_DATASOURCE_SERVICEABLE = "No datasource could be added or are serviceable.";
+            public static final String UNSERVICEABLE_DATASOURCE = "The following datasource failed to be added/serviceable: {}";
+            public static final String DATASOURCE_VALIDATION_FAILURE = "Validation failed for datasource {}";
 
             private DataSourceErrorMsgs() {
             }
@@ -684,7 +698,7 @@ public class KruizeConstants {
          * Wildcard to match all the Paths (Endpoints)
          */
         public static final String PATH_WILDCARD = "/*";
-        public static final String ALLOWED_ORIGINS = "*";
+        public static final String ALLOWED_ORIGINS = System.getenv().getOrDefault("KRUIZE_ALLOWED_ORIGINS", "");
         public static final String ALLOWED_METHODS = "POST, GET";
         public static final String ALLOWED_HEADERS = "X-PINGOTHER, Origin, X-Requested-With, Content-Type, Accept";
         public static final String MAX_AGE = "1728000";
@@ -759,6 +773,9 @@ public class KruizeConstants {
         public static final String SETTINGS_HIBERNATE_HBM2DDL_AUTO = "hibernate_hbm2ddlauto";
         public static final String SETTINGS_HIBERNATE_SHOW_SQL = "hibernate_showsql";
         public static final String SETTINGS_HIBERNATE_TIME_ZONE = "hibernate_timezone";
+        public static final String SETTINGS_HIBERNATE_JDBC_BATCH_SIZE = "hibernate_jdbcbatchsize";
+        public static final String SETTINGS_HIBERNATE_ORDER_INSERTS = "hibernate_orderinserts";
+        public static final String SETTINGS_HIBERNATE_ORDER_UPDATES = "hibernate_orderupdates";
         public static final String PLOTS = "plots";
         public static final String log_recommendation_metrics_level = "log_recommendation_metrics_level";
         public static final String CLOUDWATCH_LOGS_ACCESS_KEY_ID = "logging_cloudwatch_accessKeyId";
@@ -808,6 +825,46 @@ public class KruizeConstants {
                 public static final int MEDIUM_TERM_MIN_DATAPOINTS = 192;
                 public static final int LONG_TERM_MIN_DATAPOINTS = 768;
 
+                // Term Names (for consistency in keys and names)
+                public static final String TERM_DAILY = "daily";
+                public static final String TERM_WEEKLY = "weekly";
+                public static final String TERM_15_DAYS = "15 days";
+                public static final String TERM_MONTHLY = "monthly";
+                public static final String TERM_QUARTERLY = "quarterly";
+                public static final String TERM_HALF_YEARLY = "half_yearly";
+                public static final String TERM_YEARLY = "yearly";
+                public static final String TERM_SHORT = "short_term";
+                public static final String TERM_MEDIUM = "medium_term";
+                public static final String TERM_LONG = "long_term";
+
+                // Durations in Days
+                public static final double DURATION_DAILY = 1.0;
+                public static final double DURATION_WEEKLY = 7.0;
+                public static final double DURATION_15_DAYS = 15.0;
+                public static final double DURATION_MONTHLY = 30.0;
+                public static final double DURATION_QUARTERLY = 90.0;
+                public static final double DURATION_HALF_YEARLY = 180.0;
+                public static final double DURATION_YEARLY = 365.0;
+
+                // Duration Thresholds as Strings
+                public static final String THRESHOLD_DAILY = "30 min";
+                public static final String THRESHOLD_WEEKLY = "2 days";
+                public static final String THRESHOLD_15_DAYS = "7 days";
+                public static final String THRESHOLD_MONTHLY = "21 days";
+                public static final String THRESHOLD_QUARTERLY = "63 days";
+                public static final String THRESHOLD_HALF_YEARLY = "126 days";
+                public static final String THRESHOLD_YEARLY = "256 days";
+
+                // Plotting Parameters
+                public static final int PLOTS_DATAPOINT_DAILY = 4;
+                public static final double PLOTS_DELTA_DAILY = 0.25;
+                public static final int PLOTS_DATAPOINT_WEEKLY = 7;
+                public static final double PLOTS_DELTA_GENERIC = 1.0;
+                public static final int PLOTS_DATAPOINT_15_DAYS = 15;
+                public static final int PLOTS_DATAPOINT_MONTHLY = 30;
+                public static final int PLOTS_DATAPOINT_QUARTERLY = 90;
+                public static final int PLOTS_DATAPOINT_HALF_YEARLY = 180;
+                public static final int PLOTS_DATAPOINT_YEARLY = 365;
 
                 private DurationAmount() {
 
@@ -868,13 +925,28 @@ public class KruizeConstants {
         public static final String AUTHENTICATION_CLIENT_ID = "clientId";
         public static final String AUTHENTICATION_CLIENT_SECRET = "clientSecret";
         public static final String AUTHENTICATION_GRANT_TYPE = "grantType";
+        public static final String AUTHENTICATION_CLIENT_CERT_PATH = "clientCertPath";
+        public static final String AUTHENTICATION_CLIENT_KEY_PATH = "clientKeyPath";
+        public static final String AUTHENTICATION_CA_CERT_PATH = "caCertPath";
+        public static final String AUTHENTICATION_KEY_PASSWORD = "keyPassword";
         public static final String NONE = "none";
         public static final String BASIC = "basic";
         public static final String BEARER = "bearer";
         public static final String API_KEY = "apikey";
         public static final String OAUTH2 = "oauth2";
+        public static final String MTLS = "mtls";
         public static final String UNKNOWN_AUTHENTICATION = "Unknown authentication type: ";
         public static final String AUTHORIZATION = "Authorization";
+            // PEM format markers for certificate parsing
+        public static final String PEM_PRIVATE_KEY_HEADER = "-----BEGIN PRIVATE KEY-----";
+        public static final String PEM_PRIVATE_KEY_FOOTER = "-----END PRIVATE KEY-----";
+        public static final String PEM_RSA_PRIVATE_KEY_HEADER = "-----BEGIN RSA PRIVATE KEY-----";
+        public static final String PEM_RSA_PRIVATE_KEY_FOOTER = "-----END RSA PRIVATE KEY-----";
+        public static final String PEM_EC_PRIVATE_KEY_HEADER = "-----BEGIN EC PRIVATE KEY-----";
+        public static final String PEM_EC_PRIVATE_KEY_FOOTER = "-----END EC PRIVATE KEY-----";
+        public static final String EMPTY_STRING = "";
+        public static final String WHITESPACE_REGEX = "\\s";
+
 
     }
 
@@ -890,7 +962,39 @@ public class KruizeConstants {
         public static final String START_TIME = "start_time";
         public static final String END_TIME = "end_time";
         public static final String STEPS = "steps";
-        public static final String ADDITIONAL_LABEL = "ADDITIONAL_LABEL";
+        // Named filter placeholders for query templates ($ wrapped for consistency)
+        public static final String NAMESPACE_FILTERS = "$NAMESPACE_FILTERS$";
+        public static final String WORKLOAD_FILTERS = "$WORKLOAD_FILTERS$";
+        public static final String CONTAINER_FILTERS = "$CONTAINER_FILTERS$";
+        public static final String LABELS = "$LABELS$";
+
+        /**
+         * Central list of ALL $...$ placeholders that Kruize supports across bulk and update profiles.
+         * Bulk-only placeholders (NAMESPACE_FILTERS, WORKLOAD_FILTERS, CONTAINER_FILTERS, LABELS) are
+         * expanded by DataSourceMetadataOperator at data-gathering time and must not appear in
+         * updateMetadata payloads.
+         * Template variables (MEASUREMENT_DURATION_IN_MIN, UNSUPPORTED_WORKLOAD_TYPES) are valid in
+         * both bulk and update profiles and are substituted before query execution.
+         */
+        public static final List<String> SUPPORTED_PLACEHOLDERS = Collections.unmodifiableList(Arrays.asList(
+                NAMESPACE_FILTERS,
+                WORKLOAD_FILTERS,
+                CONTAINER_FILTERS,
+                LABELS,
+                AnalyzerConstants.MEASUREMENT_DURATION_IN_MIN_VARAIBLE,
+                AnalyzerConstants.UNSUPPORTED_WORKLOAD_TYPES_VARIABLE
+        ));
+
+        /**
+         * Placeholders that are valid in updateMetadata payloads (substituted before validation).
+         * Any placeholder in SUPPORTED_PLACEHOLDERS but not here is bulk-only and must not appear
+         * in update payloads.
+         */
+        public static final List<String> UPDATE_PAYLOAD_PLACEHOLDERS = Collections.unmodifiableList(Arrays.asList(
+                AnalyzerConstants.MEASUREMENT_DURATION_IN_MIN_VARAIBLE,
+                AnalyzerConstants.UNSUPPORTED_WORKLOAD_TYPES_VARIABLE
+        ));
+
         public static final String SUMMARY = "summary";
         public static final String SUMMARY_FILTER = "summaryFilter";
         public static final String EXPERIMENTS = "experiments";
@@ -898,6 +1002,26 @@ public class KruizeConstants {
         public static final String JOB_FILTER = "jobFilter";
         public static final String BULK_JOB_SAVE_ERROR = "Not able to save experiment due to {}";
         public static final String BULK_JOB_LOAD_ERROR = "Not able to load bulk JOB {} due to {}";
+
+        // Validation error messages
+        public static final String DUPLICATE_REQ_ID_WITH_SAME_PAYLOAD = "Duplicate requestId found with different payload: %s";
+        public static final String MISSING_REQUEST_ID = "RequestId parameter is missing";
+        public static final String INVALID_REQUEST_ID = "Invalid requestId format. Must be 36-character alphanumeric";
+        public static final String INVALID_START_TIME = "Start time should be before end time";
+        public static final String INVALID_TIME_RANGE = "Time range must be between 24 hours and 15 days";
+        public static final String INVALID_DATE_FORMAT = "Invalid date format. Must follow ISO 8601 format (YYYY-MM-DDTHH:mm:ss.sssZ)";
+        public static final String TIME_RANGE_EXCEPTION = "Exception occurred while validating the time range";
+
+        // cluster_name validation
+        /**
+         * Maximum allowed length for a cluster_name value.
+         * 253 is the maximum length of a DNS subdomain as defined in RFC 1123,
+         * which Kubernetes adopts as the upper bound for cluster-scoped identifiers.
+         */
+        public static final int MAX_CLUSTER_NAME_LENGTH = 253;
+        public static final String CLUSTER_NAME_EMPTY = "cluster_name cannot be an empty string";
+        public static final String CLUSTER_NAME_TOO_LONG = "cluster_name is too long (max %d characters, got %d)";
+
 
 
         // TODO : Bulk API Create Experiments defaults
@@ -1010,6 +1134,18 @@ public class KruizeConstants {
 
 
         }
+
+        public static class LabelFilterConstants {
+            public static final String LOG_LABEL_EXPERIMENT_NAME_ERROR = "Error building label string for experiment name: {}";
+            public static final String LOG_LABEL_ALL_INVALID = "All label entries were invalid or empty — no pod label filter will be applied";
+            public static final String LOG_LABEL_NULL_KEY = "Skipping label with null or empty key";
+            public static final String LOG_LABEL_NULL_VALUE = "Skipping label '{}' with null value";
+            public static final String LOG_LABEL_NULL_LIST_ENTRY = "Skipping null entry in label '{}' list";
+            public static final String LOG_LABEL_NON_STRING_ENTRY = "Skipping non-string entry in label '{}' list: {}";
+            public static final String LOG_LABEL_NO_VALID_VALUES = "Label '{}' has no valid values after filtering, skipping";
+            public static final String LOG_LABEL_EMPTY_VALUE = "Skipping label '{}' with empty string value";
+            public static final String LOG_LABEL_UNSUPPORTED_TYPE = "Skipping label '{}' with unsupported value type: {}";
+        }
     }
 
     public static final class MetadataProfileConstants {
@@ -1060,6 +1196,17 @@ public class KruizeConstants {
         public static final String UPDATE_METADATA_PROFILE_TO_DB_WITH_VERSION = "Updated Metadata Profile : {} into the DB with version: {}";
 
         private MetadataProfileAPIMessages() {
+        }
+    }
+
+    public static final class LayerAPIMessages {
+        public static final String CREATE_LAYER_SUCCESS_MSG = "Layer : %s created successfully.";
+        public static final String VIEW_LAYERS_MSG = " View Layers at /listLayers";
+        public static final String ADD_LAYER_TO_DB = "Added Layer : {} into the DB";
+        public static final String LOAD_LAYER_FAILURE = "Failed to load layer data: {}";
+        public static final String LOAD_ALL_LAYERS_FAILURE = "Failed to load all layers: {}";
+
+        private LayerAPIMessages() {
         }
     }
 

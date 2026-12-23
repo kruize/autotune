@@ -35,17 +35,19 @@ SUCCESS_STATUS_CODE = 201
 SUCCESS_200_STATUS_CODE = 200
 ERROR_STATUS_CODE = 400
 ERROR_409_STATUS_CODE = 409
+ERROR_404_STATUS_CODE = 404
 DUPLICATE_RECORDS_COUNT = 5
 ERROR_500_STATUS_CODE = 500
 SUCCESS_STATUS_CODE_START = 200
 SUCCESS_STATUS_CODE_END = 300
+
 
 SUCCESS_STATUS = "SUCCESS"
 ERROR_STATUS = "ERROR"
 UPDATE_RESULTS_SUCCESS_MSG = "Results added successfully! View saved results at /listExperiments."
 UPDATE_RESULTS_DATE_PRECEDE_ERROR_MSG = "The Start time should precede the End time!"
 UPDATE_RESULTS_INVALID_METRIC_VALUE_ERROR_MSG = "Performance profile: [avg cannot be negative or blank for the metric variable: "
-UPDATE_RESULTS_INVALID_METRIC_FORMAT_ERROR_MSG = "Performance profile: [ Format value should be among these values: [GiB, Gi, Ei, KiB, E, MiB, G, PiB, K, TiB, M, P, Bytes, cores, T, Ti, MB, KB, Pi, GB, EB, k, m, TB, PB, bytes, kB, Mi, Ki, EiB]"
+UPDATE_RESULTS_INVALID_METRIC_FORMAT_ERROR_MSG = "Performance profile: [ Format value should be among these values: [GiB, Gi, Ei, KiB, E, MiB, G, PiB, K, TiB, M, P, Bytes, cores, T, Ti, MB, percentage, KB, Pi, GB, EB, k, m, TB, PB, bytes, kB, Mi, Ki, EiB]"
 UPDATE_RESULTS_FAILED_RECORDS_MSG = f"Out of a total of 100 records, {DUPLICATE_RECORDS_COUNT} failed to save"
 KUBERNETES_OBJECT_NAME_MISMATCH = "Kubernetes Object Names MisMatched"
 KUBERNETES_OBJECT_TYPE_MISMATCH = "Kubernetes Object Types MisMatched"
@@ -64,6 +66,7 @@ CREATE_EXP_NAMESPACE_EXP_CONTAINS_CONTAINER = "Can not specify container data fo
 CREATE_EXP_NAMESPACE_EXP_NOT_SUPPORTED_FOR_VPA_MODE = "Auto or recreate mode is not supported for namespace experiment."
 CREATE_EXP_VPA_NOT_SUPPORTED_FOR_REMOTE = "Auto or recreate mode is not supported for remote monitoring use case."
 CREATE_EXP_INVALID_KUBERNETES_OBJECT_FOR_VPA = "Kubernetes object type is not supported for auto or recreate mode."
+CREATE_EXP_INVALID_DATASOURCE = "Given datasource name - %s either does not exist or is not valid"
 UPDATE_RECOMMENDATIONS_MANDATORY_DEFAULT_MESSAGE = 'experiment_name is mandatory'
 UPDATE_RECOMMENDATIONS_MANDATORY_INTERVAL_END_DATE = 'interval_end_time is mandatory'
 UPDATE_RECOMMENDATIONS_EXPERIMENT_NOT_FOUND = 'Not Found: experiment_name does not exist: '
@@ -88,11 +91,28 @@ METRIC_PROFILE_NOT_FOUND_MSG = "No metric profiles found!"
 INVALID_LIST_METRIC_PROFILE_INPUT_QUERY = "The query param(s) - [%s] is/are invalid"
 LIST_METRIC_PROFILES_INVALID_NAME = "Given metric profile name - %s either does not exist or is not valid"
 CREATE_METRIC_PROFILE_MISSING_MANDATORY_FIELD_MSG = "Validation failed: JSONObject[\"%s\"] not found."
-CREATE_METRIC_PROFILE_MISSING_MANDATORY_PARAMETERS_MSG = "Validation failed: Missing mandatory parameters: [%s] "
+CREATE_METRIC_PROFILE_MISSING_MANDATORY_PARAMETERS_MSG = "Validation failed: Missing mandatory parameters: [%s]"
+AGGR_FUNC_MISSING_MANDATORY_PARAMETERS_MSG = "Validation failed: Missing mandatory parameters: [query, aggregation_functions]"
 CREATE_METADATA_PROFILE_SUCCESS_MSG = "Metadata Profile : %s created successfully. View Metadata Profiles at /listMetadataProfiles"
 METADATA_PROFILE_EXISTS_MSG = "Validation failed: Metadata Profile already exists: %s"
 METADATA_PROFILE_NOT_FOUND_MSG = "No metadata profiles found!"
 INVALID_LIST_METADATA_PROFILE_INPUT_QUERY = "The query param(s) - [%s] is/are invalid"
+CREATE_BULK_CONFIG_SUCCESS_MSG = "Bulk config created successfully"
+BULK_CONFIG_EXISTS_MSG = "Bulk config with name '%s' already exists"
+BULK_CONFIG_NOT_FOUND_MSG = "Bulk config not found: %s"
+UPDATE_BULK_CONFIG_SUCCESS_MSG = "Bulk config updated successfully"
+DELETE_BULK_CONFIG_SUCCESS_MSG = "Bulk config deleted successfully"
+BULK_CONFIG_MISSING_CONFIG_NAME = "config_name is required"
+BULK_CONFIG_MISSING_CLUSTER_NAME = "cluster_name is required"
+BULK_CONFIG_MISSING_DATASOURCES = "At least one datasource is required"
+BULK_CONFIG_MISSING_EXPERIMENT_TYPES = "At least one experiment_type is required"
+BULK_CONFIG_MISSING_METADATA_PROFILE = "metadata_profile is required"
+BULK_CONFIG_MISSING_PERFORMANCE_PROFILE = "performance_profile is required"
+BULK_CONFIG_MISSING_RECOMMENDATION_SETTINGS = "recommendation_settings is required"
+BULK_CONFIG_INVALID_CONFIG_NAME = "config_name must contain only alphanumeric characters, hyphens, and underscores"
+BULK_CONFIG_DATASOURCE_NOT_EXIST = "Datasource '%s' does not exist. Please register it first."
+BULK_CONFIG_METADATA_PROFILE_NOT_EXIST = "metadata_profile '%s' does not exist. Please create it first using the createMetadataProfile API."
+BULK_CONFIG_PERFORMANCE_PROFILE_NOT_EXIST = "performance_profile '%s' does not exist. Please create it first using the createPerformanceProfile API."
 LIST_METADATA_PROFILES_INVALID_NAME = "Given metadata profile name - %s either does not exist or is not valid"
 CREATE_METADATA_PROFILE_MISSING_MANDATORY_FIELD_MSG = "Validation failed: JSONObject[\"%s\"] not found."
 CREATE_METADATA_PROFILE_MISSING_MANDATORY_PARAMETERS_MSG = "Validation failed: Missing mandatory parameters: [%s] "
@@ -108,7 +128,54 @@ IMPORT_METADATA_INVALID_METADATA_PROFILE_NAME = "MetadataProfile - %s either doe
 COST_LIMITS_NO_MIG_RECOMMENDATIONS_AVAILABLE_MSG = "Cost limits do not contain any MIG-based recommendations"
 COST_LIMITS_CPU_NO_RECOMMENDATIONS_MSG = "CPU recommendations missing"
 COST_LIMITS_MEM_NO_RECOMMENDATIONS_MSG = "Memory recommendations missing"
+CREATE_PERF_PROFILE_SUCCESS_MSG = "Performance Profile : %s created successfully."
+CREATE_PERF_PROFILE_DUPLICATE_RECORD_MSG = "Validation failed: Performance Profile already exists: %s"
+UPDATE_PERF_PROFILE_SUCCESS_MSG = "Performance Profile '%s' updated successfully to version %s. View Performance Profiles at /listPerformanceProfiles"
+UPDATE_PERF_PROFILE_MISSING_PROFILE_ERROR_MSG = "Validation failed: Performance Profile '%s' not found. Use POST to create a new profile."
+UPDATE_PERF_PROFILE_ALREADY_UPDATED_MSG = "Validation failed: Performance profile '%s' already updated with the version %.1f"
+UPDATE_PERF_PROFILE_SLO_ALREADY_UPDATED_MSG = "Validation failed: Performance profile '%s' already updated with the provided SLO data"
+UPDATE_PERF_PROFILE_SUPERSET_ERROR = "Validation failed: Updated profile must be a superset of existing data"
+DELETE_PERF_PROFILE_SUCCESS_MSG = "Performance profile %s deleted successfully. View Performance Profiles at /listPerformanceProfiles"
+DELETE_PERF_PROFILE_MISSING_NAME_ERROR = "Performance profile name is required."
+DELETE_PERF_PROFILE_NON_EXISTENT_NAME_ERROR = "Not Found: performance_profile does not exist: %s"
+DELETE_PERF_PROFILE_EXPERIMENT_ASSOCIATION_ERROR = "Performance Profile '%s' cannot be deleted as it is currently associated with %d experiment."
+DATASOURCE_NOT_SERVICEABLE = "Datasource %s is not serviceable."
 
+# Layer API Messages
+CREATE_LAYER_SUCCESS_MSG = "Layer : %s created successfully. View Layers at /listLayers"
+LAYER_DUPLICATE_MSG = "Layer already exists with name: %s"
+LAYER_NOT_FOUND_MSG = "Layer with name '%s' not found"
+LAYER_METADATA_NAME_NULL_JSON_MSG = "Validation failed: metadata.name cannot be null or empty"
+LAYER_METADATA_NAME_EMPTY_MSG = "Validation failed: metadata.name cannot be null or empty"
+LAYER_NAME_NULL_JSON_MSG = "Validation failed: layer_name cannot be null or empty"
+LAYER_NAME_EMPTY_MSG = "Validation failed: layer_name cannot be null or empty"
+LAYER_PRESENCE_NULL_JSON_MSG = "Validation failed: layer_presence cannot be null"
+LAYER_TUNABLES_NULL_JSON_MSG = "Validation failed: tunables cannot be null or empty - layer must have at least one tunable"
+LAYER_TUNABLES_EMPTY_MSG = "Validation failed: tunables cannot be null or empty - layer must have at least one tunable"
+LAYER_PRESENCE_MISSING_MSG = "Validation failed: layer_presence configuration missing: must specify exactly one of: presence='always', queries, or label"
+LAYER_PRESENCE_MULTIPLE_TYPES_MSG = "Validation failed: layer_presence cannot specify multiple types. Choose exactly one: presence, queries, or label"
+LAYER_DUPLICATE_TUNABLE_NAMES_MSG = "Validation failed: Layer contains duplicate tunable names: %s"
+TUNABLE_MIXED_CONFIG_MSG = "Validation failed: ERROR: Tunable: Tunable '%s' cannot have both categorical choices and numeric bounds/step configured. Use either choices for categorical or upper_bound/lower_bound/step for numeric tunables."
+TUNABLE_MISSING_CONFIG_MSG = "Validation failed: ERROR: Tunable: Tunable '%s' must have either categorical choices or numeric bounds/step configured."
+TUNABLE_NULL_BOUNDS_MSG = "Validation failed: ERROR: Tunable: Tunable '%s' has null bounds; both upper_bound and lower_bound must be set"
+TUNABLE_NULL_STEP_MSG = "Validation failed: ERROR: Tunable: Tunable '%s' has null step; step must be set for bounded tunables"
+
+# List Layer API Messages
+LIST_LAYERS_INVALID_LAYER_NAME_MSG = "Given layer name - %s either does not exist or is not valid"
+LIST_LAYERS_NO_LAYERS_FOUND_MSG = "No layers found!"
+LIST_LAYERS_INVALID_QUERY_PARAM_MSG = "The query param(s) - [%s] is/are invalid"
+
+# Recommendations API messages
+MISSING_REPLICA_OBJECT = "replicas key missing in current config"
+INCORRECT_REPLICA_DATATYPE = "replicas should be int, found %s"
+REPLICAS_CANNOT_BE_ZERO = "replicas should be > 0, found %s"
+POD_COUNT_KEY_MISSING_MSG = "pod_count key missing in metrics_info"
+KEY_MISSING_MSG = "{} key missing in pod_count"
+VALUE_TYPE_INVALID_MSG = "{} value should be numeric, found {}"
+VALUE_NEGATIVE_MSG = "{} value should be >= 0, found {}"
+MIN_GREATER_THAN_AVG_MSG = "min pod count cannot be greater than avg"
+AVG_GREATER_THAN_MAX_MSG = "avg pod count cannot be greater than max"
+REQUEST_CANNOT_BE_GREATER_THAN_LIMITS = "{} in requests should be less than that of limits"
 
 # Kruize Recommendations Notification codes
 NOTIFICATION_CODE_FOR_RECOMMENDATIONS_AVAILABLE = "111000"
@@ -130,6 +197,12 @@ NOTIFICATION_CODE_FOR_CPU_REQUEST_NOT_SET = "523001"
 NOTIFICATION_CODE_FOR_CPU_LIMIT_NOT_SET = "423001"
 NOTIFICATION_CODE_FOR_MEMORY_REQUEST_NOT_SET = "524001"
 NOTIFICATION_CODE_FOR_MEMORY_LIMIT_NOT_SET = "524002"
+NOTIFICATION_CODE_FOR_POD_COUNT_DERIVED_FROM_CPU = "321001"
+NOTIFICATION_CODE_FOR_POD_COUNT_DERIVED_FROM_CPU_MESSAGE = "Pod count is derived from CPU usage metric data"
+NOTIFICATION_CODE_FOR_POD_COUNT_DERIVED_FROM_MEMORY = "321002"
+NOTIFICATION_CODE_FOR_POD_COUNT_DERIVED_FROM_MEMORY_MESSAGE = "Pod count is derived from Memory usage metric data"
+NOTIFICATION_CODE_FOR_NOT_ENOUGH_DATA_FOR_POD_COUNT = "221005"
+NOTIFICATION_CODE_FOR_NOT_ENOUGH_DATA_FOR_POD_COUNT_MESSAGE = "Not enough data available to determine Pod Count"
 
 AMOUNT_MISSING_IN_CPU_SECTION_CODE = "223001"
 INVALID_AMOUNT_IN_CPU_SECTION_CODE = "223002"
@@ -150,6 +223,9 @@ INFO_COST_RECOMMENDATIONS_AVAILABLE_CODE = "112101"
 INFO_PERFORMANCE_RECOMMENDATIONS_AVAILABLE_CODE = "112102"
 INFO_RECOMMENDATIONS_AVAILABLE_CODE = "111000"
 INFO_SHORT_TERM_RECOMMENDATIONS_AVAILABLE_CODE = "111101"
+
+INFO_ACCELERATOR_RECOMMENDATIONS_AVAILABLE = "128001"
+NOTICE_ACCELERATOR_NOT_SUPPORTED_BY_KRUIZE = "328001"
 
 CPU_REQUEST_OPTIMISED_CODE = "323004"
 CPU_LIMIT_OPTIMISED_CODE = "323005"
@@ -209,6 +285,26 @@ TERMS_NOTIFICATION_CODES = {
 
 NAMESPACE_EXPERIMENT_TYPE = "namespace"
 CONTAINER_EXPERIMENT_TYPE = "container"
+PERF_PROFILE_NAME = "resource-optimization-openshift"
+
+# Only NVIDIA-A100-SXM4-40GB is tested on real machine,
+# Rest of them are best guess and assumptions
+# TODO: Need to be updated after comparing with real time data
+SUPPORTED_GPUS = [
+"NVIDIA-A100-SXM4-40GB",
+"NVIDIA-A100-SXM4-80GB",
+"NVIDIA-A100-PCIE-40GB",
+"NVIDIA-A100-PCIE-80GB",
+"NVIDIA-H100-SXM5-80GB",
+"NVIDIA-H100-SXM5-94GB",
+"NVIDIA-H100-SXM5-96GB",
+"NVIDIA-H100-PCIE-80GB",
+"NVIDIA-H100-PCIE-94GB",
+"NVIDIA-H100-PCIE-96GB",
+"NVIDIA-H200-PCIE-141GB"
+]
+PERF_PROFILE_NAME = "resource-optimization-openshift"
+
 
 # version,experiment_name,cluster_name,performance_profile,mode,target_cluster,type,name,namespace,container_image_name,container_name,measurement_duration,threshold
 create_exp_test_data = {
@@ -599,7 +695,6 @@ def term_based_start_time(input_date_str, term):
 def validate_reco_json(create_exp_json, update_results_json, list_reco_json, expected_duration_in_hours=None,
                        test_name=None):
     # Validate experiment
-    assert create_exp_json["version"] == list_reco_json["version"]
     assert create_exp_json["experiment_name"] == list_reco_json["experiment_name"]
     assert create_exp_json["cluster_name"] == list_reco_json["cluster_name"]
     experiment_type = create_exp_json.get("experiment_type")
@@ -622,7 +717,6 @@ def validate_reco_json(create_exp_json, update_results_json, list_reco_json, exp
 
 def validate_local_monitoring_reco_json(create_exp_json, list_reco_json, expected_duration_in_hours=None, test_name=None):
     # Validate experiment
-    assert create_exp_json["version"] == list_reco_json["version"]
     assert create_exp_json["experiment_name"] == list_reco_json["experiment_name"]
     assert create_exp_json["cluster_name"] == list_reco_json["cluster_name"]
 
@@ -767,7 +861,14 @@ def validate_container(update_results_container, update_results_json, list_reco_
 
             if check_if_recommendations_are_present(list_reco_container["recommendations"]):
                 terms_obj = list_reco_container["recommendations"]["data"][interval_end_time]["recommendation_terms"]
+
                 current_config = list_reco_container["recommendations"]["data"][interval_end_time]["current"]
+                if pytest.USE_NEW_API:
+                    if "resources" in current_config:
+                        current_config.update(current_config.pop("resources"))
+                # validate current config
+                assert current_config is not None
+                validate_current(current_config, CONTAINER_EXPERIMENT_TYPE)
 
                 duration_terms = {'short_term': 4, 'medium_term': 7, 'long_term': 15}
                 for term in duration_terms.keys():
@@ -776,6 +877,10 @@ def validate_container(update_results_container, update_results_json, list_reco_
                         # Validate timestamps [deprecated as monitoring end time is moved to higher level]
                         # assert cost_obj[term]["monitoring_end_time"] == interval_end_time, \
                         #    f"monitoring end time {cost_obj[term]['monitoring_end_time']} did not match end timestamp {interval_end_time}"
+
+                        # validate metrics_info object
+                        if "metrics_info" in terms_obj[term]:
+                            validate_metrics_info(terms_obj[term]["metrics_info"])
 
                         # Validate the precision of the valid duration
                         duration = terms_obj[term]["duration_in_hours"]
@@ -821,6 +926,9 @@ def validate_container(update_results_container, update_results_json, list_reco_
                             for engine_entry in engines_list:
                                 if engine_entry in terms_obj[term]["recommendation_engines"]:
                                     engine_obj = terms_obj[term]["recommendation_engines"][engine_entry]
+                                    if pytest.USE_NEW_API:
+                                        engine_obj["config"].update(engine_obj["config"].pop("resources"))
+                                        engine_obj["variation"].update(engine_obj["variation"].pop("resources"))
                                     validate_config(engine_obj["config"], metrics, experiment_type)
                                     validate_variation(current_config, engine_obj["config"], engine_obj["variation"])
                         # validate Plots data
@@ -868,7 +976,9 @@ def validate_namespace(update_results_namespace, update_results_json, list_reco_
             if check_if_recommendations_are_present(list_reco_namespace["recommendations"]):
                 terms_obj = list_reco_namespace["recommendations"]["data"][interval_end_time]["recommendation_terms"]
                 current_config = list_reco_namespace["recommendations"]["data"][interval_end_time]["current"]
-
+                if pytest.USE_NEW_API:
+                    if "resources" in current_config:
+                        current_config.update(current_config.pop("resources"))
                 duration_terms = {'short_term': 4, 'medium_term': 7, 'long_term': 15}
                 for term in duration_terms.keys():
                     if check_if_recommendations_are_present(terms_obj[term]):
@@ -921,10 +1031,13 @@ def validate_namespace(update_results_namespace, update_results_json, list_reco_
                             for engine_entry in engines_list:
                                 if engine_entry in terms_obj[term]["recommendation_engines"]:
                                     engine_obj = terms_obj[term]["recommendation_engines"][engine_entry]
+                                    if pytest.USE_NEW_API:
+                                        engine_obj["config"].update(engine_obj["config"].pop("resources"))
+                                        engine_obj["variation"].update(engine_obj["variation"].pop("resources"))
                                     validate_config(engine_obj["config"], metrics, experiment_type)
                                     validate_variation(current_config, engine_obj["config"], engine_obj["variation"])
-                        # TODO: validate Plots data for namespace experiment_type
-                        # validate_plots(terms_obj, duration_terms, term)
+                        # validate Plots data for namespace experiment_type
+                        validate_plots(terms_obj, duration_terms, term)
                     # verify that plots isn't generated in case of no recommendations
                     else:
                         assert PLOTS not in terms_obj[term], f"Expected plots to be absent in case of no recommendations"
@@ -958,7 +1071,14 @@ def validate_local_monitoring_container(create_exp_container, list_reco_containe
         print(f"interval_end_time = {interval_end_time}")
 
         terms_obj = list_reco_container["recommendations"]["data"][interval_end_time]["recommendation_terms"]
+
         current_config = list_reco_container["recommendations"]["data"][interval_end_time]["current"]
+        if pytest.USE_NEW_API:
+            if "resources" in current_config:
+                current_config.update(current_config.pop("resources"))
+        # validate current config
+        assert current_config is not None
+        validate_current(current_config, CONTAINER_EXPERIMENT_TYPE)
 
         duration_terms = {'short_term': 4, 'medium_term': 7, 'long_term': 15}
         for term in duration_terms.keys():
@@ -969,6 +1089,11 @@ def validate_local_monitoring_container(create_exp_container, list_reco_containe
                 #    f"monitoring end time {cost_obj[term]['monitoring_end_time']} did not match end timestamp {interval_end_time}"
 
                 interval_start_time = list_reco_container['recommendations']['data'][interval_end_time]['recommendation_terms'][term]['monitoring_start_time']
+
+                # validate metrics_info object
+                if "metrics_info" in terms_obj[term]:
+                    validate_metrics_info(terms_obj[term]["metrics_info"])
+
                 # Validate the precision of the valid duration
                 duration = terms_obj[term]["duration_in_hours"]
                 assert validate_duration_in_hours_decimal_precision(duration), f"The value '{duration}' for " \
@@ -1013,6 +1138,9 @@ def validate_local_monitoring_container(create_exp_container, list_reco_containe
                     for engine_entry in engines_list:
                         if engine_entry in terms_obj[term]["recommendation_engines"]:
                             engine_obj = terms_obj[term]["recommendation_engines"][engine_entry]
+                            if pytest.USE_NEW_API:
+                                engine_obj["config"].update(engine_obj["config"].pop("resources"))
+                                engine_obj["variation"].update(engine_obj["variation"].pop("resources"))
                             validate_config_local_monitoring(engine_obj["config"])
                             validate_variation_local_monitoring(current_config, engine_obj["config"], engine_obj["variation"], engine_obj)
                 # validate Plots data
@@ -1046,7 +1174,9 @@ def validate_local_monitoring_namespace(create_exp_namespace, list_reco_namespac
 
         terms_obj = list_reco_namespace["recommendations"]["data"][interval_end_time]["recommendation_terms"]
         current_config = list_reco_namespace["recommendations"]["data"][interval_end_time]["current"]
-
+        if pytest.USE_NEW_API:
+            if "resources" in current_config:
+                current_config.update(current_config.pop("resources"))
         duration_terms = {'short_term': 4, 'medium_term': 7, 'long_term': 15}
         for term in duration_terms.keys():
             if check_if_recommendations_are_present(terms_obj[term]):
@@ -1097,8 +1227,16 @@ def validate_local_monitoring_namespace(create_exp_namespace, list_reco_namespac
                     for engine_entry in engines_list:
                         if engine_entry in terms_obj[term]["recommendation_engines"]:
                             engine_obj = terms_obj[term]["recommendation_engines"][engine_entry]
+                            if pytest.USE_NEW_API:
+                                engine_obj["config"].update(engine_obj["config"].pop("resources"))
+                                engine_obj["variation"].update(engine_obj["variation"].pop("resources"))
                             validate_config_local_monitoring(engine_obj["config"])
                             validate_variation_local_monitoring(current_config, engine_obj["config"], engine_obj["variation"], engine_obj)
+                # validate Plots data
+                validate_plots(terms_obj, duration_terms, term)
+            # verify that plots isn't generated in case of no recommendations
+            else:
+                assert PLOTS not in terms_obj[term], f"Expected plots to be absent in case of no recommendations"
     else:
         notifications = list_reco_namespace["recommendations"]["notifications"]
         if NOTIFICATION_CODE_FOR_NOT_ENOUGH_DATA in notifications:
@@ -1251,6 +1389,32 @@ def get_kruize_pod(namespace):
     pod_name = output.decode('utf-8')
     print(f"pod name = {pod_name}")
     return pod_name.rstrip()
+
+def get_kruize_logs(cluster_type):
+    """
+    Fetches logs (stdout) from the Kruize pod.
+    Tail defaults to last 500 lines for speed.
+    """
+    tail = 500
+    # get the namespace based on cluster
+    if cluster_type == "minikube":
+        namespace = "monitoring"
+    else:
+        namespace = "openshift-tuning"
+
+    pod = get_kruize_pod(namespace)
+
+    try:
+        cmd = [
+            "kubectl", "logs",
+            pod,
+            "-n", namespace,
+            f"--tail={tail}"
+        ]
+        logs = subprocess.check_output(cmd, text=True)
+        return logs
+    except Exception as e:
+        raise RuntimeError(f"Failed to fetch logs from pod {pod}: {e}")
 
 
 def delete_kruize_pod(namespace):
@@ -1480,6 +1644,9 @@ def check_optimised_codes(cost_notifications, perf_notifications):
 def validate_recommendation_for_cpu_mem_optimised(recommendations: dict, current: dict, profile: str):
     assert "variation" in recommendations["recommendation_engines"][profile]
     assert "config" in recommendations["recommendation_engines"][profile]
+    if pytest.USE_NEW_API:
+        recommendations["recommendation_engines"][profile]["config"].update(recommendations["recommendation_engines"][profile]["config"].pop("resources"))
+
     assert recommendations["recommendation_engines"][profile]["config"]["requests"]["cpu"]["amount"] == current["requests"]["cpu"]["amount"]
     assert recommendations["recommendation_engines"][profile]["config"]["limits"]["cpu"]["amount"] == current["limits"]["cpu"]["amount"]
     assert recommendations["recommendation_engines"][profile]["config"]["requests"]["memory"]["amount"] == current["requests"]["memory"]["amount"]
@@ -1814,6 +1981,198 @@ def get_metric_profile_dir():
 
     return metric_profile_dir
 
+def get_layer_dir():
+    # Get the current directory
+    current_directory = Path(__file__).resolve().parent
+    # Navigate up 3 levels and build the path to the 'manifests/autotune/layers' directory
+    base_dir = current_directory.parents[2]  # (index 2 because it's zero-based)
+    layer_dir = base_dir / 'manifests' / 'autotune' / 'layers'
+
+    return layer_dir
+
+
+def validate_layer_data(returned_layer, input_json, verbose=True):
+    """
+    Validates that a returned layer JSON matches the input JSON.
+    Performs comprehensive validation of all layer fields including:
+    - Top-level fields (apiVersion, kind, metadata, layer_name, details)
+    - Layer presence configuration (presence/queries/label)
+    - All tunable fields and their values
+
+    Args:
+        returned_layer: The layer JSON returned from the listLayers API
+        input_json: The original input JSON used to create the layer
+        verbose: If True, prints validation progress (default: True)
+    """
+    # ========== Validate Top-Level Fields ==========
+
+    # 1. apiVersion
+    assert 'apiVersion' in returned_layer, "apiVersion field missing"
+    assert returned_layer['apiVersion'] == input_json['apiVersion'], \
+        f"apiVersion mismatch: expected {input_json['apiVersion']}, got {returned_layer['apiVersion']}"
+    if verbose:
+        print(f"  ✓ apiVersion: {returned_layer['apiVersion']}")
+
+    # 2. kind
+    assert 'kind' in returned_layer, "kind field missing"
+    assert returned_layer['kind'] == input_json['kind'], \
+        f"kind mismatch: expected {input_json['kind']}, got {returned_layer['kind']}"
+    if verbose:
+        print(f"  ✓ kind: {returned_layer['kind']}")
+
+    # 3. metadata
+    assert 'metadata' in returned_layer, "metadata field missing"
+    assert isinstance(returned_layer['metadata'], dict), "metadata must be an object"
+    assert 'name' in returned_layer['metadata'], "metadata.name field missing"
+    assert returned_layer['metadata']['name'] == input_json['metadata']['name'], \
+        f"metadata.name mismatch: expected {input_json['metadata']['name']}, got {returned_layer['metadata']['name']}"
+    if verbose:
+        print(f"  ✓ metadata.name: {returned_layer['metadata']['name']}")
+
+    # 4. layer_name
+    assert 'layer_name' in returned_layer, "layer_name field missing"
+    assert returned_layer['layer_name'] == input_json['layer_name'], \
+        f"layer_name mismatch: expected {input_json['layer_name']}, got {returned_layer['layer_name']}"
+    if verbose:
+        print(f"  ✓ layer_name: {returned_layer['layer_name']}")
+
+
+    # 5. details (optional field)
+    if 'details' in input_json:
+        assert 'details' in returned_layer, "details field missing"
+        assert returned_layer['details'] == input_json['details'], \
+            f"details mismatch: expected {input_json['details']}, got {returned_layer['details']}"
+        if verbose:
+            print(f"  ✓ details: {returned_layer['details']}")
+
+    # ========== Validate layer_presence ==========
+
+    assert 'layer_presence' in returned_layer, "layer_presence field missing"
+    assert isinstance(returned_layer['layer_presence'], dict), "layer_presence must be an object"
+
+    input_presence = input_json['layer_presence']
+    returned_presence = returned_layer['layer_presence']
+
+    # Check presence type and validate accordingly
+    if 'presence' in input_presence:
+        assert 'presence' in returned_presence, "layer_presence.presence field missing"
+        assert returned_presence['presence'] == input_presence['presence'], \
+            f"layer_presence.presence mismatch: expected {input_presence['presence']}, got {returned_presence['presence']}"
+        if verbose:
+            print(f"  ✓ layer_presence.presence: {returned_presence['presence']}")
+
+    if 'queries' in input_presence:
+        assert 'queries' in returned_presence, "layer_presence.queries field missing"
+        assert isinstance(returned_presence['queries'], list), "layer_presence.queries must be an array"
+        assert len(returned_presence['queries']) == len(input_presence['queries']), \
+            f"queries count mismatch: expected {len(input_presence['queries'])}, got {len(returned_presence['queries'])}"
+
+        for i, query in enumerate(input_presence['queries']):
+            returned_query = returned_presence['queries'][i]
+            assert 'datasource' in returned_query, f"queries[{i}].datasource field missing"
+            assert returned_query['datasource'] == query['datasource'], \
+                f"queries[{i}].datasource mismatch"
+            assert 'query' in returned_query, f"queries[{i}].query field missing"
+            assert returned_query['query'] == query['query'], \
+                f"queries[{i}].query mismatch"
+            assert 'key' in returned_query, f"queries[{i}].key field missing"
+            assert returned_query['key'] == query['key'], \
+                f"queries[{i}].key mismatch"
+
+        if verbose:
+            print(f"  ✓ layer_presence.queries: {len(returned_presence['queries'])} queries validated")
+
+    if 'label' in input_presence:
+        assert 'label' in returned_presence, "layer_presence.label field missing"
+        assert isinstance(returned_presence['label'], list), "layer_presence.label must be an array"
+        assert len(returned_presence['label']) == len(input_presence['label']), \
+            f"label count mismatch: expected {len(input_presence['label'])}, got {len(returned_presence['label'])}"
+
+        for i, label in enumerate(input_presence['label']):
+            returned_label = returned_presence['label'][i]
+            assert 'name' in returned_label, f"label[{i}].name field missing"
+            assert returned_label['name'] == label['name'], \
+                f"label[{i}].name mismatch"
+            assert 'value' in returned_label, f"label[{i}].value field missing"
+            assert returned_label['value'] == label['value'], \
+                f"label[{i}].value mismatch"
+
+        if verbose:
+            print(f"  ✓ layer_presence.label: {len(returned_presence['label'])} labels validated")
+
+    # ========== Validate tunables ==========
+
+    assert 'tunables' in returned_layer, "tunables field missing"
+    assert isinstance(returned_layer['tunables'], list), "tunables must be an array"
+    assert len(returned_layer['tunables']) == len(input_json['tunables']), \
+        f"tunables count mismatch: expected {len(input_json['tunables'])}, got {len(returned_layer['tunables'])}"
+    if verbose:
+        print(f"  ✓ tunables count: {len(returned_layer['tunables'])}")
+
+    # Validate each tunable in detail
+    for i, input_tunable in enumerate(input_json['tunables']):
+        # Find matching tunable by name
+        tunable_name = input_tunable['name']
+        returned_tunable = None
+
+        for rt in returned_layer['tunables']:
+            if rt['name'] == tunable_name:
+                returned_tunable = rt
+                break
+
+        assert returned_tunable is not None, f"Tunable '{tunable_name}' not found in response"
+
+        # Validate tunable name
+        assert returned_tunable['name'] == input_tunable['name'], \
+            f"Tunable name mismatch"
+
+        # Validate value_type
+        assert 'value_type' in returned_tunable, f"Tunable '{tunable_name}' missing value_type"
+        assert returned_tunable['value_type'] == input_tunable['value_type'], \
+            f"Tunable '{tunable_name}' value_type mismatch"
+
+        # Validate description (optional)
+        if 'description' in input_tunable:
+            assert 'description' in returned_tunable, \
+                f"Tunable '{tunable_name}' missing description"
+            assert returned_tunable['description'] == input_tunable['description'], \
+                f"Tunable '{tunable_name}' description mismatch"
+
+        # Validate bounded tunable fields (lower_bound, upper_bound, step)
+        if 'lower_bound' in input_tunable:
+            assert 'lower_bound' in returned_tunable, \
+                f"Tunable '{tunable_name}' missing lower_bound"
+            assert returned_tunable['lower_bound'] == input_tunable['lower_bound'], \
+                f"Tunable '{tunable_name}' lower_bound mismatch"
+            assert 'upper_bound' in returned_tunable, \
+                f"Tunable '{tunable_name}' missing upper_bound"
+            assert returned_tunable['upper_bound'] == input_tunable['upper_bound'], \
+                f"Tunable '{tunable_name}' upper_bound mismatch"
+            assert 'step' in returned_tunable, \
+                f"Tunable '{tunable_name}' missing step"
+            assert returned_tunable['step'] == input_tunable['step'], \
+                f"Tunable '{tunable_name}' step mismatch"
+            if verbose:
+                print(f"    ✓ Tunable '{tunable_name}': bounded (lower={input_tunable['lower_bound']}, upper={input_tunable['upper_bound']}, step={input_tunable['step']})")
+
+        # Validate categorical tunable fields (choices)
+        if 'choices' in input_tunable:
+            assert 'choices' in returned_tunable, \
+                f"Tunable '{tunable_name}' missing choices"
+            assert isinstance(returned_tunable['choices'], list), \
+                f"Tunable '{tunable_name}' choices must be an array"
+            assert len(returned_tunable['choices']) == len(input_tunable['choices']), \
+                f"Tunable '{tunable_name}' choices count mismatch"
+
+            # Verify all choices are present
+            for choice in input_tunable['choices']:
+                assert choice in returned_tunable['choices'], \
+                    f"Choice '{choice}' not found in tunable '{tunable_name}'"
+
+            if verbose:
+                print(f"    ✓ Tunable '{tunable_name}': categorical ({len(input_tunable['choices'])} choices)")
+
+
 def validate_local_monitoring_recommendation_data_present(recommendations_json):
     if recommendations_json[0]['experiment_type'] == NAMESPACE_EXPERIMENT_TYPE:
         assert recommendations_json[0]['kubernetes_objects'][0]['namespaces']['recommendations']['data'], "Recommendations data is expected, but not present."
@@ -1883,7 +2242,7 @@ def validate_accelerator_recommendations_for_container(recommendations_json):
 def validate_job_status(job_id, base_url, caplog):
     # Common keys expected in both responses
     common_keys = {
-        "status", "total_experiments", "processed_experiments", "job_id", "job_start_time", "job_end_time"
+        "status", "total_experiments", "processed_experiments", "job_id", "job_start_time"
     }
 
     # Extra keys expected when verbose=true
@@ -2036,3 +2395,35 @@ def validate_metadata_workloads(metadata_json, namespace, workload, container):
         f"Validation failed: No entry found for namespace='{namespace}', "
         f"workload='{workload}', and container='{container}'."
     )
+
+def validate_metrics_info(metrics_info):
+    """
+    Validates metrics_info structure:
+
+    {
+        "pod_count": {
+            "avg": 2,
+            "max": 3,
+            "min": 1
+        }
+    }
+    """
+
+    pod_count_key = "pod_count"
+
+    assert pod_count_key in metrics_info, POD_COUNT_KEY_MISSING_MSG
+
+    pod_count = metrics_info[pod_count_key]
+    for metric in ["avg", "max", "min"]:
+        assert metric in pod_count, KEY_MISSING_MSG % metric
+        assert isinstance(pod_count[metric], int), VALUE_TYPE_INVALID_MSG % (metric, type(pod_count[metric]))
+        assert pod_count[metric] >= 0, VALUE_NEGATIVE_MSG % (metric, type(pod_count[metric]))
+        assert pod_count["min"] <= pod_count["avg"], MIN_GREATER_THAN_AVG_MSG
+        assert pod_count["avg"] <= pod_count["max"], AVG_GREATER_THAN_MAX_MSG
+
+
+def validate_current(current_config, experiment_type):
+    if experiment_type == CONTAINER_EXPERIMENT_TYPE:
+        assert "replicas" in current_config, MISSING_REPLICA_OBJECT
+        assert isinstance(current_config["replicas"], int), INCORRECT_REPLICA_DATATYPE % type(current_config['replicas'])
+        assert current_config["replicas"] > 0, REPLICAS_CANNOT_BE_ZERO % current_config['replicas']

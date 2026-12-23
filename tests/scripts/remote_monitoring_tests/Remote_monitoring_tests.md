@@ -129,7 +129,7 @@ Here are the test scenarios:
 - Update recommendations with unknown experiment_name
 - Update recommendations with unknown end_time
 - Update recommendations with end_time preceding start_time
-- [SANITY] Update recommendations with valid results for MIG accelerator
+- [SANITY] Update recommendations with valid results for Kruize supported MIG accelerator [A100, H100 and H200]
 - [SANITY] Update recommendations with valid results for Non-MIG Accelerator
 
 Namespace Related Test Scenarios:
@@ -146,6 +146,38 @@ The above tests are developed using pytest framework and the tests are run using
 - Deploys kruize in non-CRD mode using the [deploy script](https://github.com/kruize/autotune/blob/master/deploy.sh) from the autotune repo
 - Creates a resource optimization performance profile using the [createPerformanceProfile API](/design/PerformanceProfileAPI.md)
 - Runs the above tests using pytest
+
+### **Create Performance Profile API tests**
+
+Here are the test scenarios:
+- Create performance profile with a valid version
+- Create performance profile with duplicate data
+- Create performance profile with missing mandatory fields
+
+### **List Performance Profile API tests**
+
+Here are the test scenarios:
+- List performance profile with no profiles
+- List performance profile with only one profile present
+- List performance profile with multiple profiles present
+
+### **Update Performance Profile API tests**
+
+Here are the test scenarios:
+- Update performance profile with a valid version
+- Update performance profile with a missing profile name
+- Update performance profile with duplicate data
+- Update performance profile with duplicate SLO data
+- Update performance profile with invalid superset data 
+- Update performance profile with missing mandatory fields
+
+### **Delete Performance Profile API tests**
+
+Here are the test scenarios:
+- Delete performance profile with a valid version
+- Delete performance profile with invalid profile name scenarios
+- Delete performance profile with when its associated with existing experiments
+
 
 ## Prerequisites for running the tests:
 - Minikube setup or access to Openshift cluster

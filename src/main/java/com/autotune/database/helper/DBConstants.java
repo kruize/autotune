@@ -8,6 +8,7 @@ public class DBConstants {
         public static final String SELECT_FROM_EXPERIMENTS = "from KruizeExperimentEntry";
         public static final String SELECT_FROM_LM_EXPERIMENTS = "from KruizeLMExperimentEntry";
         public static final String SELECT_FROM_EXPERIMENTS_BY_EXP_NAME = "from KruizeExperimentEntry k WHERE k.experiment_name = :experimentName";
+        public static final String SELECT_COUNT_FROM_EXPERIMENTS_BY_PROFILE_NAME = "SELECT count(k) FROM KruizeExperimentEntry k WHERE k.performance_profile = :performanceProfile";
         public static final String SELECT_FROM_LM_EXPERIMENTS_BY_EXP_NAME = "from KruizeLMExperimentEntry k WHERE k.experiment_name = :experimentName";
         public static final String SELECT_FROM_BULKJOBS_BY_JOB_ID = "from KruizeBulkJobEntry k WHERE k.jobId = :jobId";
         public static final String UPDATE_BULKJOB_BY_ID = "UPDATE kruize_bulkjobs " +
@@ -45,6 +46,17 @@ public class DBConstants {
                         KruizeConstants.JSONKeys.EXPERIMENT_NAME,
                         KruizeConstants.JSONKeys.CALCULATED_START_TIME,
                         KruizeConstants.JSONKeys.INTERVAL_END_TIME);
+        /**
+         * JDBC form of {@link #SELECT_FROM_RESULTS_BY_EXP_NAME_AND_DATE_RANGE_AND_LIMIT}.
+         * The HQL name is historical and has no LIMIT. No ORDER BY: the recommendation
+         * hydrate does not depend on row order.
+         */
+        public static final String SELECT_RECOMMENDATION_RESULT_ROWS =
+                "SELECT experiment_name, interval_start_time, interval_end_time, version, extended_data "
+                        + "FROM kruize_results "
+                        + "WHERE experiment_name = ? AND interval_end_time >= ? AND interval_end_time <= ?";
+        public static final String SELECT_RECOMMENDATION_RESULT_ROWS_AND_CLUSTER_NAME = " AND cluster_name = ?";
+        public static final String SELECT_RECOMMENDATION_RESULT_ROWS_AND_CLUSTER_NAME_IS_NULL = " AND cluster_name is null";
         public static final String SELECT_FROM_RESULTS_BY_EXP_NAME_AND_START_END_TIME = String.format("from KruizeResultsEntry k " +
                         "WHERE k.experiment_name = :%s and k.interval_start_time >= :%s and " +
                         "k.interval_end_time <= :%s ",
@@ -76,6 +88,11 @@ public class DBConstants {
                         "k.interval_end_time= :%s ",
                 KruizeConstants.JSONKeys.EXPERIMENT_NAME, KruizeConstants.JSONKeys.INTERVAL_END_TIME);
         public static final String SELECT_FROM_RECOMMENDATIONS = "from KruizeRecommendationEntry";
+        public static final String UPSERT_KRUIZE_RECOMMENDATION = "INSERT INTO kruize_recommendations " +
+                "(version, experiment_name, cluster_name, interval_end_time, extended_data) " +
+                "VALUES (:version, :experimentName, :clusterName, :intervalEndTime, CAST(:extendedData AS jsonb)) " +
+                "ON CONFLICT (experiment_name, interval_end_time) " +
+                "DO UPDATE SET extended_data = EXCLUDED.extended_data";
         public static final String SELECT_FROM_LM_RECOMMENDATIONS = "from KruizeLMRecommendationEntry";
         public static final String SELECT_FROM_LM_RECOMMENDATIONS_BY_JOB_ID = "from KruizeLMRecommendationEntry where function('jsonb_extract_path_text', extended_data, 'job_id') = :job_id";
         public static final String SELECT_FROM_PERFORMANCE_PROFILE = "from KruizePerformanceProfileEntry";
@@ -84,6 +101,12 @@ public class DBConstants {
         public static final String SELECT_FROM_METRIC_PROFILE_BY_NAME = "from KruizeMetricProfileEntry k WHERE k.name = :name";
         public static final String SELECT_FROM_METADATA_PROFILE = "from KruizeLMMetadataProfileEntry";
         public static final String SELECT_FROM_METADATA_PROFILE_BY_NAME = "from KruizeLMMetadataProfileEntry k WHERE k.name = :name";
+        public static final String SELECT_FROM_LAYER = "from KruizeLMLayerEntry";
+        public static final String SELECT_FROM_LAYER_BY_NAME = "from KruizeLMLayerEntry k WHERE k.layer_name = :layerName";
+        public static final String SELECT_FROM_BULK_CONFIG = "from KruizeBulkConfigEntry";
+        public static final String SELECT_FROM_BULK_CONFIG_BY_NAME = "from KruizeBulkConfigEntry k WHERE k.configName = :configName";
+        public static final String LOAD_ALL_ENABLED_BULK_CONFIGS = "FROM KruizeBulkConfigEntry WHERE enabled = true ORDER BY configName";
+        public static final String DELETE_BULK_CONFIG_BY_NAME = "DELETE FROM KruizeBulkConfigEntry k WHERE k.configName = :configName";
         public static final String DELETE_FROM_EXPERIMENTS_BY_EXP_NAME = "DELETE FROM KruizeExperimentEntry k WHERE k.experiment_name = :experimentName";
         public static final String DELETE_FROM_LM_EXPERIMENTS_BY_EXP_NAME = "DELETE FROM KruizeLMExperimentEntry k WHERE k.experiment_name = :experimentName";
         public static final String DELETE_FROM_RESULTS_BY_EXP_NAME = "DELETE FROM KruizeResultsEntry k WHERE k.experiment_name = :experimentName";
@@ -117,6 +140,18 @@ public class DBConstants {
                 "SET km.api_version = :apiVersion, km.kind = :kind, km.metadata = :metadata, km.name = :name, km.profile_version = :profileVersion, " +
                 "km.k8s_type = :k8sType, km.datasource = :datasource, km.query_variables = :queryVariables " +
                 "WHERE km.name = :metadataProfileName";
+        public static final String DELETE_FROM_PERFORMANCE_PROFILE_BY_NAME = "DELETE FROM KruizePerformanceProfileEntry kpp WHERE kpp.name = :perfProfileName";
+    }
+
+    public static final class BULK_CONFIG_MESSAGES {
+        public static final String BULK_CONFIG_ALREADY_EXISTS = "Bulk config with name %s already exists";
+        public static final String ERROR_SAVING_BULK_CONFIG = "Not able to save bulk config due to %s";
+        public static final String ERROR_LOADING_BULK_CONFIG = "Error loading bulk config: %s";
+        public static final String ERROR_LOADING_BULK_CONFIGS = "Error loading bulk configs: %s";
+        public static final String ERROR_LOADING_ENABLED_BULK_CONFIGS = "Error loading enabled bulk configs: %s";
+        public static final String ERROR_UPDATING_BULK_CONFIG = "Not able to update bulk config due to %s";
+        public static final String ERROR_DELETING_BULK_CONFIG = "Not able to delete bulk config due to %s";
+        public static final String BULK_CONFIG_NOT_FOUND = "Bulk config not found: %s";
     }
 
     public static final class TABLE_NAMES {
@@ -136,6 +171,23 @@ public class DBConstants {
         public static final int LAST_N_DAYS = 15;
     }
 
+    public static final class PARTITION_DDL {
+        /** Transaction-scoped advisory lock key for partition DDL (arbitrary constant, ASCII "KRUIZE"). */
+        public static final long ADVISORY_LOCK_KEY = 0x4B5255495A45L;
+        /** Bounds the wait for the partition DDL advisory lock (and the DDL's own locks) in addPartitions. */
+        public static final String LOCK_TIMEOUT = "30s";
+    }
+
+    public static final class SQL_STATES {
+        public static final String LOCK_NOT_AVAILABLE = "55P03";
+        public static final String UNIQUE_VIOLATION = "23505";
+    }
+
+    public static final class DB_LIMITS {
+        /** Maximum number of causes inspected when classifying a persistence exception chain. */
+        public static final int MAX_CAUSE_DEPTH = 16;
+    }
+
     public static final class DB_MESSAGES {
         public static final String RECORD_ALREADY_EXISTS = "A record with the name %s already exists within the timestamp range starting from %s and ending on %s.";
         public static final String DUPLICATE_KEY = "duplicate key value";
@@ -149,6 +201,7 @@ public class DBConstants {
         public static final String DB_CREATION_SUCCESS = "DB creation successful !";
         public static final String DB_LIVELINESS_PROBE_SUCCESS = "DB Liveliness probe connection successful!";
         public static final String DUPLICATE_DB_OPERATION = " - Attempted operation has already been executed";
+        public static final String UNABLE_TO_ACQUIRE_CONNECTION = "Unable to acquire JDBC Connection";
 
     }
 

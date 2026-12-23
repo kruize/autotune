@@ -20,6 +20,11 @@ import com.autotune.analyzer.adapters.DeviceDetailsAdapter;
 import com.autotune.analyzer.adapters.MetricMetadataAdapter;
 import com.autotune.analyzer.adapters.RecommendationItemAdapter;
 import com.autotune.analyzer.exceptions.InvalidConversionOfRecommendationEntryException;
+import com.autotune.analyzer.exceptions.LayerConversionException;
+import com.autotune.analyzer.kruizeLayer.KruizeLayer;
+import com.autotune.analyzer.kruizeLayer.LayerMetadata;
+import com.autotune.analyzer.kruizeLayer.LayerPresence;
+import com.autotune.analyzer.kruizeLayer.Tunable;
 import com.autotune.analyzer.kruizeObject.KruizeObject;
 import com.autotune.analyzer.kruizeObject.SloInfo;
 import com.autotune.analyzer.metadataProfiles.MetadataProfile;
@@ -27,6 +32,7 @@ import com.autotune.analyzer.performanceProfiles.PerformanceProfile;
 import com.autotune.analyzer.recommendations.ContainerRecommendations;
 import com.autotune.analyzer.recommendations.NamespaceRecommendations;
 import com.autotune.analyzer.recommendations.objects.MappedRecommendationForTimestamp;
+import com.autotune.analyzer.recommendations.utils.RecommendationUtils;
 import com.autotune.analyzer.serviceObjects.*;
 import com.autotune.analyzer.utils.AnalyzerConstants;
 import com.autotune.analyzer.utils.AnalyzerErrorConstants;
@@ -34,18 +40,24 @@ import com.autotune.analyzer.utils.ExperimentTypeUtil;
 import com.autotune.analyzer.utils.GsonUTCDateAdapter;
 import com.autotune.common.auth.AuthenticationConfig;
 import com.autotune.common.data.dataSourceMetadata.*;
+import com.autotune.common.data.metrics.AcceleratorMetricMetadata;
+import com.autotune.common.data.metrics.AcceleratorMetricResult;
 import com.autotune.common.data.metrics.Metric;
 import com.autotune.common.data.metrics.MetricMetadata;
+import com.autotune.common.data.metrics.MetricResults;
 import com.autotune.common.data.result.ContainerData;
 import com.autotune.common.data.result.ExperimentResultData;
+import com.autotune.common.data.result.IntervalResults;
 import com.autotune.common.data.result.NamespaceData;
 import com.autotune.common.data.system.info.device.DeviceDetails;
+import com.autotune.common.data.system.info.device.accelerator.NvidiaAcceleratorDeviceData;
 import com.autotune.common.datasource.DataSourceCollection;
 import com.autotune.common.datasource.DataSourceInfo;
 import com.autotune.common.datasource.DataSourceMetadataOperator;
 import com.autotune.common.k8sObjects.K8sObject;
 import com.autotune.database.table.*;
 import com.autotune.database.table.lm.KruizeLMExperimentEntry;
+import com.autotune.database.table.lm.KruizeLMLayerEntry;
 import com.autotune.database.table.lm.KruizeLMMetadataProfileEntry;
 import com.autotune.database.table.lm.KruizeLMRecommendationEntry;
 import com.autotune.utils.KruizeConstants;
@@ -55,6 +67,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.annotations.SerializedName;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,6 +86,7 @@ import static com.autotune.utils.KruizeConstants.KRUIZE_BULK_API.JOB_ID;
  */
 public class DBHelpers {
     private static final Logger LOGGER = LoggerFactory.getLogger(DBHelpers.class);
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
 
     private DBHelpers() {
@@ -428,6 +442,254 @@ public class DBHelpers {
             }
 
             /**
+             * Shared compact Gson for kruize_results.extended_data.
+             * Same adapters as the previous per-call builder, without pretty-printing.
+             * Gson is thread-safe after {@code create()}; do not rebuild it per interval.
+             * Package-private so ConvertExperimentResultToResultsTableTest can assert the serialized
+             * string is compact (the stored JsonNode cannot show pretty-printing).
+             */
+            static final Gson RESULTS_JSONB_GSON = new GsonBuilder()
+                    .disableHtmlEscaping()
+                    .enableComplexMapKeySerialization()
+                    .setDateFormat(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT)
+                    .registerTypeAdapter(Date.class, new GsonUTCDateAdapter())
+                    .registerTypeAdapter(AnalyzerConstants.RecommendationItem.class, new RecommendationItemAdapter())
+                    .registerTypeAdapter(DeviceDetails.class, new DeviceDetailsAdapter())
+                    .registerTypeAdapter(MetricMetadata.class, new MetricMetadataAdapter())
+                    .create();
+
+            /**
+             * Compact writer for kruize_recommendations.extended_data.
+             * Same adapters and date format as the previous per-call builder, without pretty-printing.
+             */
+            private static final Gson RECOMMENDATION_GSON = new GsonBuilder()
+                    .disableHtmlEscaping()
+                    .enableComplexMapKeySerialization()
+                    .setDateFormat(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT)
+                    .registerTypeAdapter(Date.class, new GsonUTCDateAdapter())
+                    .registerTypeAdapter(AnalyzerConstants.RecommendationItem.class, new RecommendationItemAdapter())
+                    .registerTypeAdapter(DeviceDetails.class, new DeviceDetailsAdapter())
+                    .registerTypeAdapter(MetricMetadata.class, new MetricMetadataAdapter())
+                    .create();
+
+            private static final ObjectMapper RECOMMENDATION_MAPPER = recommendationMapper();
+
+            private static ObjectMapper recommendationMapper() {
+                ObjectMapper mapper = new ObjectMapper();
+                DateFormat dateFormat = new SimpleDateFormat(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT);
+                mapper.setDateFormat(dateFormat);
+                return mapper;
+            }
+
+            /**
+             * Rebuilds one stored results row from {@code extended_data} with {@link #RESULTS_JSONB_GSON}.
+             * Interval maps match {@code convertUpdateResultsAPIObjToExperimentResultData}: container metrics
+             * when present, otherwise namespace metrics, including the accelerator branch. A null metric
+             * result fails the row. Returns null when the row has no kubernetes objects.
+             */
+            public static ExperimentResultData experimentResultFromResultEntry(KruizeResultsEntry entry, String clusterName) {
+                if (entry == null || entry.getExtended_data() == null) {
+                    return null;
+                }
+                JsonNode kubernetesObjects = entry.getExtended_data().get(KruizeConstants.JSONKeys.KUBERNETES_OBJECTS);
+                if (kubernetesObjects == null || !kubernetesObjects.isArray()) {
+                    return null;
+                }
+                List<K8sObject> parsedObjects = new ArrayList<>();
+                for (JsonNode node : kubernetesObjects) {
+                    K8sObject k8sObject = RESULTS_JSONB_GSON.fromJson(node.toString(), K8sObject.class);
+                    if (k8sObject == null) {
+                        continue;
+                    }
+                    boolean included = false;
+                    if (k8sObject.getContainerDataMap() != null && !k8sObject.getContainerDataMap().isEmpty()) {
+                        for (ContainerData containerData : k8sObject.getContainerDataMap().values()) {
+                            attachContainerInterval(containerData, entry.getInterval_start_time(), entry.getInterval_end_time());
+                        }
+                        included = true;
+                    } else if (k8sObject.getNamespaceDataMap() != null && !k8sObject.getNamespaceDataMap().isEmpty()) {
+                        for (NamespaceData namespaceData : k8sObject.getNamespaceDataMap().values()) {
+                            attachNamespaceInterval(namespaceData, entry.getInterval_start_time(), entry.getInterval_end_time());
+                        }
+                        included = true;
+                    }
+                    if (included) {
+                        parsedObjects.add(k8sObject);
+                    }
+                }
+                if (parsedObjects.isEmpty()) {
+                    return null;
+                }
+                ExperimentResultData experimentResultData = new ExperimentResultData();
+                experimentResultData.setVersion(entry.getVersion());
+                experimentResultData.setExperiment_name(entry.getExperiment_name());
+                experimentResultData.setCluster_name(clusterName);
+                experimentResultData.setIntervalStartTime(entry.getInterval_start_time());
+                experimentResultData.setIntervalEndTime(entry.getInterval_end_time());
+                experimentResultData.setKubernetes_objects(parsedObjects);
+                return experimentResultData;
+            }
+
+            /**
+             * Same rebuild as {@link #experimentResultFromResultEntry}. Parses {@code extended_data}
+             * with {@link ResultsExtendedDataStreamParser} and falls back to {@link #RESULTS_JSONB_GSON}
+             * for that row when the JSON shape is unexpected. Returns null when the JSON is missing or
+             * no kubernetes object is included.
+             */
+            public static ExperimentResultData experimentResultFromExtendedDataJson(String experimentName,
+                                                                                    String clusterName,
+                                                                                    String version,
+                                                                                    Timestamp intervalStartTime,
+                                                                                    Timestamp intervalEndTime,
+                                                                                    String extendedDataJson) {
+                if (extendedDataJson == null || extendedDataJson.isEmpty()) {
+                    return null;
+                }
+                final List<K8sObject> kubernetesObjects;
+                try {
+                    kubernetesObjects = ResultsExtendedDataStreamParser.parseKubernetesObjects(extendedDataJson);
+                } catch (RuntimeException exception) {
+                    ResultsExtendedDataStreamParser.recordFallback(exception, experimentName, intervalEndTime);
+                    return experimentResultFromExtendedDataJsonWithGson(experimentName, clusterName, version,
+                            intervalStartTime, intervalEndTime, extendedDataJson);
+                }
+                if (kubernetesObjects == null) {
+                    return null;
+                }
+                return assembleExperimentResult(experimentName, clusterName, version, intervalStartTime, intervalEndTime,
+                        kubernetesObjects);
+            }
+
+            private static ExperimentResultData experimentResultFromExtendedDataJsonWithGson(String experimentName,
+                                                                                             String clusterName,
+                                                                                             String version,
+                                                                                             Timestamp intervalStartTime,
+                                                                                             Timestamp intervalEndTime,
+                                                                                             String extendedDataJson) {
+                ResultsExtendedData extendedData = RESULTS_JSONB_GSON.fromJson(extendedDataJson, ResultsExtendedData.class);
+                if (extendedData == null || extendedData.kubernetesObjects == null) {
+                    return null;
+                }
+                return assembleExperimentResult(experimentName, clusterName, version, intervalStartTime, intervalEndTime,
+                        extendedData.kubernetesObjects);
+            }
+
+            private static ExperimentResultData assembleExperimentResult(String experimentName,
+                                                                         String clusterName,
+                                                                         String version,
+                                                                         Timestamp intervalStartTime,
+                                                                         Timestamp intervalEndTime,
+                                                                         List<K8sObject> kubernetesObjects) {
+                List<K8sObject> parsedObjects = new ArrayList<>();
+                for (K8sObject k8sObject : kubernetesObjects) {
+                    if (k8sObject == null) {
+                        continue;
+                    }
+                    boolean included = false;
+                    if (k8sObject.getContainerDataMap() != null && !k8sObject.getContainerDataMap().isEmpty()) {
+                        for (ContainerData containerData : k8sObject.getContainerDataMap().values()) {
+                            attachContainerInterval(containerData, intervalStartTime, intervalEndTime);
+                        }
+                        included = true;
+                    } else if (k8sObject.getNamespaceDataMap() != null && !k8sObject.getNamespaceDataMap().isEmpty()) {
+                        for (NamespaceData namespaceData : k8sObject.getNamespaceDataMap().values()) {
+                            attachNamespaceInterval(namespaceData, intervalStartTime, intervalEndTime);
+                        }
+                        included = true;
+                    }
+                    if (included) {
+                        parsedObjects.add(k8sObject);
+                    }
+                }
+                if (parsedObjects.isEmpty()) {
+                    return null;
+                }
+                ExperimentResultData experimentResultData = new ExperimentResultData();
+                experimentResultData.setVersion(version);
+                experimentResultData.setExperiment_name(experimentName);
+                experimentResultData.setCluster_name(clusterName);
+                experimentResultData.setIntervalStartTime(intervalStartTime);
+                experimentResultData.setIntervalEndTime(intervalEndTime);
+                experimentResultData.setKubernetes_objects(parsedObjects);
+                return experimentResultData;
+            }
+
+            private static final class ResultsExtendedData {
+                @SerializedName(KruizeConstants.JSONKeys.KUBERNETES_OBJECTS)
+                private List<K8sObject> kubernetesObjects;
+            }
+
+            private static void attachContainerInterval(ContainerData containerData, Timestamp start, Timestamp end) {
+                if (containerData.getMetrics() == null) {
+                    throw new IllegalArgumentException("kruize_results row has no metrics for container " + containerData.getContainer_name());
+                }
+                HashMap<AnalyzerConstants.MetricName, MetricResults> metricResultsHashMap = new HashMap<>();
+                HashMap<AnalyzerConstants.MetricName, AcceleratorMetricResult> acceleratorMetricResultHashMap = new HashMap<>();
+                for (Metric metric : containerData.getMetrics().values()) {
+                    boolean isAcceleratorMetric = metric.getName().equalsIgnoreCase(AnalyzerConstants.MetricName.acceleratorCoreUsage.name())
+                            || metric.getName().equalsIgnoreCase(AnalyzerConstants.MetricName.acceleratorMemoryUsage.name())
+                            || metric.getName().equalsIgnoreCase(AnalyzerConstants.MetricName.acceleratorFrameBufferUsage.name());
+                    MetricResults metricResults = metric.getMetricResult();
+                    if (metricResults == null) {
+                        throw new IllegalArgumentException("kruize_results row has no results for metric " + metric.getName());
+                    }
+                    metricResults.setName(metric.getName());
+                    if (isAcceleratorMetric) {
+                        if (null != metricResults.getMetadata()
+                                && metricResults.getMetadata() instanceof AcceleratorMetricMetadata acceleratorMetricMetadata
+                                && null != acceleratorMetricMetadata.getModelName()) {
+                            boolean isPartitionSupported = RecommendationUtils.checkIfModelIsKruizeSupportedMIG(acceleratorMetricMetadata.getModelName());
+                            boolean isPartition = (null != acceleratorMetricMetadata.getProfileName());
+                            NvidiaAcceleratorDeviceData acceleratorDeviceData = new NvidiaAcceleratorDeviceData(
+                                    acceleratorMetricMetadata.getModelName(),
+                                    acceleratorMetricMetadata.getNode(),
+                                    null,
+                                    null,
+                                    acceleratorMetricMetadata.getProfileName(),
+                                    isPartitionSupported,
+                                    isPartition
+                            );
+                            acceleratorMetricResultHashMap.put(AnalyzerConstants.MetricName.valueOf(metric.getName()),
+                                    new AcceleratorMetricResult(acceleratorDeviceData, metricResults));
+                            metricResultsHashMap.put(AnalyzerConstants.MetricName.valueOf(metric.getName()), metricResults);
+                        }
+                    } else {
+                        metricResultsHashMap.put(AnalyzerConstants.MetricName.valueOf(metric.getName()), metricResults);
+                    }
+                }
+                HashMap<Timestamp, IntervalResults> resultsMap = new HashMap<>();
+                if (!containerData.getMetrics().isEmpty()) {
+                    IntervalResults intervalResults = new IntervalResults(start, end);
+                    intervalResults.setMetricResultsMap(metricResultsHashMap);
+                    intervalResults.setAcceleratorMetricResultHashMap(acceleratorMetricResultHashMap);
+                    resultsMap.put(end, intervalResults);
+                }
+                containerData.setResults(resultsMap);
+            }
+
+            private static void attachNamespaceInterval(NamespaceData namespaceData, Timestamp start, Timestamp end) {
+                if (namespaceData.getMetrics() == null) {
+                    throw new IllegalArgumentException("kruize_results row has no metrics for namespace " + namespaceData.getNamespace_name());
+                }
+                HashMap<AnalyzerConstants.MetricName, MetricResults> metricResultsHashMap = new HashMap<>();
+                for (Metric metric : namespaceData.getMetrics().values()) {
+                    MetricResults metricResults = metric.getMetricResult();
+                    if (metricResults == null) {
+                        throw new IllegalArgumentException("kruize_results row has no results for metric " + metric.getName());
+                    }
+                    metricResults.setName(metric.getName());
+                    metricResultsHashMap.put(AnalyzerConstants.MetricName.valueOf(metric.getName()), metricResults);
+                }
+                HashMap<Timestamp, IntervalResults> resultsMap = new HashMap<>();
+                if (!namespaceData.getMetrics().isEmpty()) {
+                    IntervalResults intervalResults = new IntervalResults(start, end);
+                    intervalResults.setMetricResultsMap(metricResultsHashMap);
+                    resultsMap.put(end, intervalResults);
+                }
+                namespaceData.setResults(resultsMap);
+            }
+
+            /**
              * @param apiObject
              * @return KruizeExperimentEntry
              * This methode facilitate to store data into db by accumulating required data from KruizeObject.
@@ -474,16 +736,6 @@ public class DBHelpers {
              */
             public static KruizeResultsEntry convertExperimentResultToExperimentResultsTable(ExperimentResultData experimentResultData) {
                 KruizeResultsEntry kruizeResultsEntry = null;
-                Gson gson = new GsonBuilder()
-                        .disableHtmlEscaping()
-                        .setPrettyPrinting()
-                        .enableComplexMapKeySerialization()
-                        .setDateFormat(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT)
-                        .registerTypeAdapter(Date.class, new GsonUTCDateAdapter())
-                        .registerTypeAdapter(AnalyzerConstants.RecommendationItem.class, new RecommendationItemAdapter())
-                        .registerTypeAdapter(DeviceDetails.class, new DeviceDetailsAdapter())
-                        .registerTypeAdapter(MetricMetadata.class, new MetricMetadataAdapter())
-                        .create();
                 try {
                     kruizeResultsEntry = new KruizeResultsEntry();
                     kruizeResultsEntry.setVersion(experimentResultData.getVersion());
@@ -496,11 +748,10 @@ public class DBHelpers {
                                     experimentResultData.getIntervalStartTime().getTime()) / (60 * 1000))
                     );
                     Map<String, List<K8sObject>> k8sObjectsMap = Map.of(KruizeConstants.JSONKeys.KUBERNETES_OBJECTS, experimentResultData.getKubernetes_objects());
-                    String k8sObjectString = gson.toJson(k8sObjectsMap);
-                    ObjectMapper objectMapper = new ObjectMapper();
+                    String k8sObjectString = RESULTS_JSONB_GSON.toJson(k8sObjectsMap);
                     try {
                         kruizeResultsEntry.setExtended_data(
-                                objectMapper.readTree(
+                                OBJECT_MAPPER.readTree(
                                         k8sObjectString
                                 )
                         );
@@ -517,59 +768,45 @@ public class DBHelpers {
             }
 
             public static KruizeRecommendationEntry convertKruizeObjectTORecommendation(KruizeObject kruizeObject, Timestamp monitoringEndTime) {
+                return convertKruizeObjectTORecommendation(kruizeObject, monitoringEndTime, null);
+            }
+
+            /**
+             * When {@code preparedList} is set, persist a new single-timestamp copy of that list.
+             * The prepared list itself is left unchanged for the HTTP response.
+             */
+            public static KruizeRecommendationEntry convertKruizeObjectTORecommendation(KruizeObject kruizeObject, Timestamp monitoringEndTime,
+                                                                                        ListRecommendationsAPIObject preparedList) {
                 KruizeRecommendationEntry kruizeRecommendationEntry = null;
-                Boolean checkForTimestamp = false;
-                Boolean getLatest = true;
-                Gson gson = new GsonBuilder()
-                        .disableHtmlEscaping()
-                        .setPrettyPrinting()
-                        .enableComplexMapKeySerialization()
-                        .setDateFormat(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT)
-                        .registerTypeAdapter(Date.class, new GsonUTCDateAdapter())
-                        .registerTypeAdapter(AnalyzerConstants.RecommendationItem.class, new RecommendationItemAdapter())
-                        .registerTypeAdapter(DeviceDetails.class, new DeviceDetailsAdapter())
-                        .registerTypeAdapter(MetricMetadata.class, new MetricMetadataAdapter())
-                        .create();
                 try {
-                    ListRecommendationsAPIObject listRecommendationsAPIObject = getListRecommendationAPIObjectForDB(
-                            kruizeObject, monitoringEndTime);
+                    ListRecommendationsAPIObject listRecommendationsAPIObject = preparedList == null
+                            ? getListRecommendationAPIObjectForDB(kruizeObject, monitoringEndTime)
+                            : recommendationListForDb(preparedList, monitoringEndTime);
                     if (null == listRecommendationsAPIObject) {
                         return null;
                     }
-                    LOGGER.debug(new GsonBuilder()
-                            .setPrettyPrinting()
-                            .registerTypeAdapter(AnalyzerConstants.RecommendationItem.class, new RecommendationItemAdapter())
-                            .registerTypeAdapter(DeviceDetails.class, new DeviceDetailsAdapter())
-                            .registerTypeAdapter(MetricMetadata.class, new MetricMetadataAdapter())
-                            .create()
-                            .toJson(listRecommendationsAPIObject));
+                    if (LOGGER.isDebugEnabled()) {
+                        LOGGER.debug(RECOMMENDATION_GSON.toJson(listRecommendationsAPIObject));
+                    }
                     kruizeRecommendationEntry = new KruizeRecommendationEntry();
                     kruizeRecommendationEntry.setVersion(KruizeConstants.KRUIZE_RECOMMENDATION_API_VERSION.LATEST.getVersionNumber());
                     kruizeRecommendationEntry.setExperiment_name(listRecommendationsAPIObject.getExperimentName());
                     kruizeRecommendationEntry.setCluster_name(listRecommendationsAPIObject.getClusterName());
                     //kruizeRecommendationEntry.setExperimentType(listRecommendationsAPIObject.getExperimentType());
 
-                    Timestamp endInterval = null;
                     // todo : what happens if two k8 objects or Containers with different timestamp
-                    for (KubernetesAPIObject k8sObject : listRecommendationsAPIObject.getKubernetesObjects()) {
-                        if (listRecommendationsAPIObject.isNamespaceExperiment()) {
-                            endInterval = k8sObject.getNamespaceAPIObject().getNamespaceRecommendations().getData().keySet().stream().max(Timestamp::compareTo).get();
-                        } else {
-                            for (ContainerAPIObject containerAPIObject : k8sObject.getContainerAPIObjects()) {
-                                endInterval = containerAPIObject.getContainerRecommendations().getData().keySet().stream().max(Timestamp::compareTo).get();
-                                break;
-                            }
-                        }
+                    Timestamp endInterval = recommendationEndInterval(listRecommendationsAPIObject);
+                    if (null == endInterval) {
+                        LOGGER.error("No recommendation timestamp to save for experiment {}; skipping the kruize_recommendations row",
+                                listRecommendationsAPIObject.getExperimentName());
+                        return null;
                     }
                     kruizeRecommendationEntry.setInterval_end_time(endInterval);
                     Map k8sObjectsMap = Map.of(KruizeConstants.JSONKeys.KUBERNETES_OBJECTS, listRecommendationsAPIObject.getKubernetesObjects());
-                    String k8sObjectString = gson.toJson(k8sObjectsMap);
-                    ObjectMapper objectMapper = new ObjectMapper();
-                    DateFormat df = new SimpleDateFormat(KruizeConstants.DateFormats.STANDARD_JSON_DATE_FORMAT);
-                    objectMapper.setDateFormat(df);
+                    String k8sObjectString = RECOMMENDATION_GSON.toJson(k8sObjectsMap);
                     try {
                         kruizeRecommendationEntry.setExtended_data(
-                                objectMapper.readTree(
+                                RECOMMENDATION_MAPPER.readTree(
                                         k8sObjectString
                                 )
                         );
@@ -582,6 +819,159 @@ public class DBHelpers {
                     e.printStackTrace();
                 }
                 return kruizeRecommendationEntry;
+            }
+
+            /**
+             * interval_end_time for the kruize_recommendations row: the latest timestamp of the namespace
+             * recommendations (namespace experiments) or of the first container that has recommendations
+             * (container experiments); with several kubernetes objects the last usable one wins, as before.
+             * Objects or containers with no namespace object, no recommendations or an empty map are skipped
+             * instead of failing. Returns null when nothing usable is found.
+             */
+            static Timestamp recommendationEndInterval(ListRecommendationsAPIObject list) {
+                if (list == null || list.getKubernetesObjects() == null) {
+                    return null;
+                }
+                Timestamp endInterval = null;
+                for (KubernetesAPIObject k8sObject : list.getKubernetesObjects()) {
+                    if (k8sObject == null) {
+                        continue;
+                    }
+                    if (list.isNamespaceExperiment()) {
+                        NamespaceAPIObject namespaceAPIObject = k8sObject.getNamespaceAPIObject();
+                        if (namespaceAPIObject == null || namespaceAPIObject.getNamespaceRecommendations() == null) {
+                            continue;
+                        }
+                        Timestamp latest = latestTimestamp(namespaceAPIObject.getNamespaceRecommendations().getData());
+                        if (latest != null) {
+                            endInterval = latest;
+                        }
+                    } else if (k8sObject.getContainerAPIObjects() != null) {
+                        for (ContainerAPIObject containerAPIObject : k8sObject.getContainerAPIObjects()) {
+                            if (containerAPIObject == null || containerAPIObject.getContainerRecommendations() == null) {
+                                continue;
+                            }
+                            Timestamp latest = latestTimestamp(containerAPIObject.getContainerRecommendations().getData());
+                            if (latest != null) {
+                                endInterval = latest;
+                                break;
+                            }
+                        }
+                    }
+                }
+                return endInterval;
+            }
+
+            private static Timestamp latestTimestamp(Map<Timestamp, MappedRecommendationForTimestamp> data) {
+                if (data == null || data.isEmpty()) {
+                    return null;
+                }
+                return data.keySet().stream().max(Timestamp::compareTo).orElse(null);
+            }
+
+            /**
+             * New recommendation objects and data maps containing only {@code monitoringEndTime}.
+             * Namespace recommendations need an exact match and are left out when that key is absent.
+             * Containers fall back to their latest timestamp, the same as getListRecommendationAPIObjectForDB.
+             */
+            static ListRecommendationsAPIObject recommendationListForDb(ListRecommendationsAPIObject source, Timestamp monitoringEndTime) {
+                if (source == null || source.getKubernetesObjects() == null || source.getKubernetesObjects().isEmpty()) {
+                    return null;
+                }
+                List<KubernetesAPIObject> filteredObjects = new ArrayList<>();
+                for (KubernetesAPIObject sourceObject : source.getKubernetesObjects()) {
+                    if (sourceObject == null) {
+                        continue;
+                    }
+                    boolean matchFound = false;
+                    KubernetesAPIObject copy = new KubernetesAPIObject(sourceObject.getName(), sourceObject.getType(), sourceObject.getNamespace());
+                    if (source.isNamespaceExperiment()
+                            && sourceObject.getNamespaceAPIObject() != null
+                            && sourceObject.getNamespaceAPIObject().getNamespaceRecommendations() != null
+                            && sourceObject.getNamespaceAPIObject().getNamespaceRecommendations().getData() != null
+                            && !sourceObject.getNamespaceAPIObject().getNamespaceRecommendations().getData().isEmpty()) {
+                        NamespaceRecommendations sourceRecommendations = sourceObject.getNamespaceAPIObject().getNamespaceRecommendations();
+                        Timestamp selected = (monitoringEndTime != null && sourceRecommendations.getData().containsKey(monitoringEndTime))
+                                ? monitoringEndTime
+                                : null;
+                        if (selected != null) {
+                            matchFound = true;
+                            copy.setNamespaceAPIObject(new NamespaceAPIObject(
+                                    sourceObject.getNamespaceAPIObject().getNamespace(),
+                                    singleTimestampNamespaceRecommendations(sourceRecommendations, selected),
+                                    null));
+                        }
+                    }
+                    List<ContainerAPIObject> containers = new ArrayList<>();
+                    if (sourceObject.getContainerAPIObjects() != null) {
+                        for (ContainerAPIObject container : sourceObject.getContainerAPIObjects()) {
+                            if (container == null
+                                    || container.getContainerRecommendations() == null
+                                    || container.getContainerRecommendations().getData() == null
+                                    || container.getContainerRecommendations().getData().isEmpty()) {
+                                continue;
+                            }
+                            Timestamp selected = selectRecommendationTimestamp(container.getContainerRecommendations().getData(), monitoringEndTime);
+                            if (selected == null) {
+                                continue;
+                            }
+                            matchFound = true;
+                            containers.add(new ContainerAPIObject(
+                                    container.getContainer_name(),
+                                    container.getContainer_image_name(),
+                                    singleTimestampContainerRecommendations(container.getContainerRecommendations(), selected),
+                                    null));
+                        }
+                    }
+                    copy.setContainerAPIObjects(containers);
+                    if (matchFound) {
+                        filteredObjects.add(copy);
+                    }
+                }
+                if (filteredObjects.isEmpty()) {
+                    return null;
+                }
+                ListRecommendationsAPIObject filtered = new ListRecommendationsAPIObject();
+                filtered.setApiVersion(source.getApiVersion());
+                filtered.setExperimentName(source.getExperimentName());
+                filtered.setClusterName(source.getClusterName());
+                filtered.setExperimentType(source.getExperimentType());
+                filtered.setKubernetesObjects(filteredObjects);
+                return filtered;
+            }
+
+            private static Timestamp selectRecommendationTimestamp(HashMap<Timestamp, MappedRecommendationForTimestamp> data, Timestamp monitoringEndTime) {
+                if (data == null || data.isEmpty()) {
+                    return null;
+                }
+                if (monitoringEndTime != null && data.containsKey(monitoringEndTime)) {
+                    return monitoringEndTime;
+                }
+                return data.keySet().stream().max(Timestamp::compareTo).orElse(null);
+            }
+
+            private static ContainerRecommendations singleTimestampContainerRecommendations(ContainerRecommendations source, Timestamp selected) {
+                ContainerRecommendations filtered = new ContainerRecommendations();
+                filtered.setVersion(source.getVersion());
+                if (source.getNotificationMap() != null) {
+                    filtered.setNotificationMap(new HashMap<>(source.getNotificationMap()));
+                }
+                HashMap<Timestamp, MappedRecommendationForTimestamp> oneTimestamp = new HashMap<>();
+                oneTimestamp.put(selected, source.getData().get(selected));
+                filtered.setData(oneTimestamp);
+                return filtered;
+            }
+
+            private static NamespaceRecommendations singleTimestampNamespaceRecommendations(NamespaceRecommendations source, Timestamp selected) {
+                NamespaceRecommendations filtered = new NamespaceRecommendations();
+                filtered.setVersion(source.getVersion());
+                if (source.getNotificationMap() != null) {
+                    filtered.setNotificationMap(new HashMap<>(source.getNotificationMap()));
+                }
+                HashMap<Timestamp, MappedRecommendationForTimestamp> oneTimestamp = new HashMap<>();
+                oneTimestamp.put(selected, source.getData().get(selected));
+                filtered.setData(oneTimestamp);
+                return filtered;
             }
 
 
@@ -1177,31 +1567,36 @@ public class DBHelpers {
                 for (KruizeDataSourceEntry kruizeDataSource : kruizeDataSourceList) {
                     try {
                         DataSourceInfo dataSourceInfo;
-                        AuthenticationConfig authConfig = null;
+                        AuthenticationConfig authConfig = AuthenticationConfig.noAuth();
                         JSONObject authJson = null;
                         if (kruizeDataSource.getKruizeAuthenticationEntry() != null) {
                             try {
-                                JsonNode credentialsNode = kruizeDataSource.getKruizeAuthenticationEntry().getCredentials();
                                 String authType = kruizeDataSource.getKruizeAuthenticationEntry().getAuthenticationType();
-                                // Parse the JsonNode credentials into a JSONObject
-                                if (!credentialsNode.toString().equalsIgnoreCase(AnalyzerConstants.NULL)) {
-                                    JSONObject credentialsJson = new JSONObject(credentialsNode.toString());
-                                    authJson = new JSONObject()
-                                            .put(KruizeConstants.AuthenticationConstants.AUTHENTICATION_TYPE, authType)
-                                            .put(KruizeConstants.AuthenticationConstants.AUTHENTICATION_CREDENTIALS, credentialsJson);
+                                if (authType != null && !authType.equalsIgnoreCase(AnalyzerConstants.NONE)) {
+                                    JsonNode credentialsNode = kruizeDataSource.getKruizeAuthenticationEntry().getCredentials();
+                                    // Parse the JsonNode credentials into a JSONObject
+                                    if (credentialsNode != null && !credentialsNode.toString().equalsIgnoreCase(AnalyzerConstants.NULL)) {
+                                        JSONObject credentialsJson = new JSONObject(credentialsNode.toString());
+                                        authJson = new JSONObject()
+                                                .put(KruizeConstants.AuthenticationConstants.AUTHENTICATION_TYPE, authType)
+                                                .put(KruizeConstants.AuthenticationConstants.AUTHENTICATION_CREDENTIALS, credentialsJson);
+                                    }
+                                    authConfig = AuthenticationConfig.createAuthenticationConfigObject(authJson);
                                 }
-                                authConfig = AuthenticationConfig.createAuthenticationConfigObject(authJson);
                             } catch (Exception e) {
-                                e.printStackTrace();
-                                LOGGER.error("GSON failed to convert the DB Json object in convertKruizeDataSourceToDataSourceObject");
+                                LOGGER.error("GSON failed to convert the DB Json object in convertKruizeDataSourceToDataSourceObject", e);
                             }
                         }
-                        if (kruizeDataSource.getServiceName().isEmpty() && null != kruizeDataSource.getUrl()) {
+                        // Get cluster list from database entry
+                        List<String> clusterList = kruizeDataSource.getClusterList();
+                        
+                        String serviceName = kruizeDataSource.getServiceName();
+                        if ((serviceName == null || serviceName.isEmpty()) && null != kruizeDataSource.getUrl()) {
                             dataSourceInfo = new DataSourceInfo(kruizeDataSource.getName(), kruizeDataSource
-                                    .getProvider(), null, null, new URL(kruizeDataSource.getUrl()), authConfig);
+                                    .getProvider(), null, null, new URL(kruizeDataSource.getUrl()), authConfig, clusterList);
                         } else {
                             dataSourceInfo = new DataSourceInfo(kruizeDataSource.getName(), kruizeDataSource
-                                    .getProvider(), kruizeDataSource.getServiceName(), kruizeDataSource.getNamespace(), null, authConfig);
+                                    .getProvider(), kruizeDataSource.getServiceName(), kruizeDataSource.getNamespace(), null, authConfig, clusterList);
                         }
                         dataSourceInfoList.add(dataSourceInfo);
                     } catch (Exception e) {
@@ -1232,7 +1627,15 @@ public class DBHelpers {
                     kruizeDataSource.setProvider(dataSourceInfo.getProvider());
                     kruizeDataSource.setServiceName(dataSourceInfo.getServiceName());
                     kruizeDataSource.setNamespace(dataSourceInfo.getNamespace());
-                    kruizeDataSource.setUrl(dataSourceInfo.getUrl().toString());
+                    // Only set URL if it's not null (service-based datasources have null URL)
+                    if (dataSourceInfo.getUrl() != null) {
+                        kruizeDataSource.setUrl(dataSourceInfo.getUrl().toString());
+                    }
+                    // Convert List<String> clusters to JsonNode and store as JSONB
+                    List<String> clusterList = dataSourceInfo.getClusters();
+                    if (clusterList != null && !clusterList.isEmpty()) {
+                        kruizeDataSource.setClusters(OBJECT_MAPPER.valueToTree(clusterList));
+                    }
                 } catch (Exception e) {
                     kruizeDataSource = null;
                     LOGGER.error("Error while converting DataSource Object to KruizeDataSource table due to {}", e.getMessage());
@@ -1460,22 +1863,27 @@ public class DBHelpers {
                 KruizeAuthenticationEntry kruizeAuthenticationEntry;
                 try {
                     kruizeAuthenticationEntry = new KruizeAuthenticationEntry();
+                    if (authenticationConfig == null || authenticationConfig.getType() == null) {
+                        LOGGER.error("authenticationConfig or its type is null, skipping auth entry save");
+                        return null;
+                    }
                     kruizeAuthenticationEntry.setAuthenticationType(authenticationConfig.getType().toString());
                     // set the authentication details
-                    String credentialsString = new Gson().toJson(authenticationConfig.getCredentials());
-                    ObjectMapper objectMapper = new ObjectMapper();
-                    JsonNode credentials;
-                    try {
-                        credentials = objectMapper.readTree(credentialsString);
-                    } catch (JsonProcessingException e) {
-                        throw new Exception("Error occurred while creating credentials object : " + e.getMessage());
+                    if (authenticationConfig.getCredentials() != null) {
+                        String credentialsString = new Gson().toJson(authenticationConfig.getCredentials());
+                        ObjectMapper objectMapper = new ObjectMapper();
+                        JsonNode credentials;
+                        try {
+                            credentials = objectMapper.readTree(credentialsString);
+                        } catch (JsonProcessingException e) {
+                            throw new Exception("Error occurred while creating credentials object : " + e.getMessage());
+                        }
+                        kruizeAuthenticationEntry.setCredentials(credentials);
                     }
-                    kruizeAuthenticationEntry.setCredentials(credentials);
                     kruizeAuthenticationEntry.setServiceType(serviceType);
                 } catch (Exception e) {
                     kruizeAuthenticationEntry = null;
-                    LOGGER.error("Error while converting Auth details Object to KruizeAuthentication table : {}", e.getMessage());
-                    e.printStackTrace();
+                    LOGGER.error("Error while converting Auth details Object to KruizeAuthentication table : {}", e.getMessage(), e);
                 }
                 return kruizeAuthenticationEntry;
             }
@@ -1558,7 +1966,150 @@ public class DBHelpers {
                 }
                 return kruizeMetadataProfileEntry;
             }
-        }
 
+            /**
+             * Convert KruizeLayer object to KruizeLMLayerEntry database object
+             *
+             * @param kruizeLayer KruizeLayer object to be converted
+             * @return KruizeLMLayerEntry database entry object
+             */
+            public static KruizeLMLayerEntry convertLayerObjectToLayerDBObj(KruizeLayer kruizeLayer) throws Exception {
+                if (kruizeLayer == null) {
+                    throw new IllegalArgumentException("KruizeLayer cannot be null");
+                }
+
+                try {
+                    KruizeLMLayerEntry kruizeLayerEntry = new KruizeLMLayerEntry();
+                    kruizeLayerEntry.setApi_version(kruizeLayer.getApiVersion());
+                    kruizeLayerEntry.setKind(kruizeLayer.getKind());
+                    kruizeLayerEntry.setLayer_name(kruizeLayer.getLayerName());
+                    kruizeLayerEntry.setDetails(kruizeLayer.getDetails());
+
+                    ObjectMapper objectMapper = new ObjectMapper();
+
+                    // Convert metadata object to JsonNode using ObjectMapper directly
+                    if (kruizeLayer.getMetadata() != null) {
+                        JsonNode metadataNode = objectMapper.valueToTree(kruizeLayer.getMetadata());
+                        kruizeLayerEntry.setMetadata(metadataNode);
+                    }
+
+                    // Convert layer_presence object to JsonNode using ObjectMapper directly
+                    if (kruizeLayer.getLayerPresence() != null) {
+                        JsonNode layerPresenceNode = objectMapper.valueToTree(kruizeLayer.getLayerPresence());
+                        kruizeLayerEntry.setLayer_presence(layerPresenceNode);
+                    }
+
+                    // Convert tunables list to JsonNode using ObjectMapper directly
+                    if (kruizeLayer.getTunables() != null) {
+                        JsonNode tunablesNode = objectMapper.valueToTree(kruizeLayer.getTunables());
+                        kruizeLayerEntry.setTunables(tunablesNode);
+                    }
+
+                    return kruizeLayerEntry;
+                } catch (Exception e) {
+                    LOGGER.error("Failed to convert KruizeLayer to database object: {}", e.getMessage(), e);
+                    throw new Exception("Error converting KruizeLayer to database object: " + e.getMessage(), e);
+                }
+            }
+
+            /**
+             * Convert KruizeLMLayerEntry database object to KruizeLayer object
+             *
+             * @param entry KruizeLMLayerEntry database entry object to be converted
+             * @return KruizeLayer domain object
+             */
+            public static KruizeLayer convertLayerDBObjToLayerObject(KruizeLMLayerEntry entry) throws LayerConversionException {
+                KruizeLayer kruizeLayer = new KruizeLayer();
+                Gson gson = new Gson();
+
+                try {
+                    kruizeLayer.setApiVersion(entry.getApi_version());
+                    kruizeLayer.setKind(entry.getKind());
+                    kruizeLayer.setLayerName(entry.getLayer_name());
+                    kruizeLayer.setDetails(entry.getDetails());
+                } catch (Exception e) {
+                    throw new LayerConversionException(
+                            AnalyzerConstants.LayerConversionSection.BASIC_FIELDS,
+                            AnalyzerErrorConstants.ConversionErrors.LayerConversionError.FAIL_SETTING_BASIC_FIELDS,
+                            e
+                    );
+                }
+
+                // Convert JsonNode to metadata object
+                if (entry.getMetadata() != null) {
+                    try {
+                        String metadataJson = entry.getMetadata().toString();
+                        LayerMetadata metadata = gson.fromJson(metadataJson, LayerMetadata.class);
+                        kruizeLayer.setMetadata(metadata);
+                    } catch (Exception e) {
+                        throw new LayerConversionException(
+                                AnalyzerConstants.LayerConversionSection.METADATA,
+                                AnalyzerErrorConstants.ConversionErrors.LayerConversionError.FAIL_SETTING_LAYER_METADATA,
+                                e
+                        );
+                    }
+                }
+
+                // Convert JsonNode to layer_presence object
+                if (entry.getLayer_presence() != null) {
+                    try {
+                        String layerPresenceJson = entry.getLayer_presence().toString();
+                        LayerPresence layerPresence = gson.fromJson(layerPresenceJson, LayerPresence.class);
+                        kruizeLayer.setLayerPresence(layerPresence);
+                    } catch (Exception e) {
+                        throw new LayerConversionException(
+                                AnalyzerConstants.LayerConversionSection.LAYER_PRESENCE,
+                                AnalyzerErrorConstants.ConversionErrors.LayerConversionError.FAIL_SETTING_LAYER_PRESENCE,
+                                e
+                        );
+                    }
+                }
+
+                // Convert JsonNode to tunables list
+                if (entry.getTunables() != null) {
+                    try {
+                        String tunablesJson = entry.getTunables().toString();
+                        Tunable[] tunablesArray = gson.fromJson(tunablesJson, Tunable[].class);
+                        ArrayList<Tunable> tunablesList = new ArrayList<>(java.util.Arrays.asList(tunablesArray));
+                        kruizeLayer.setTunables(tunablesList);
+                    } catch (Exception e) {
+                        throw new LayerConversionException(
+                                AnalyzerConstants.LayerConversionSection.TUNABLES,
+                                AnalyzerErrorConstants.ConversionErrors.LayerConversionError.FAIL_SETTING_LAYER_TUNABLES,
+                                e
+                        );
+                    }
+                }
+                return kruizeLayer;
+            }
+
+            /**
+             * Converts List of KruizeLMLayerEntry DB objects to List of KruizeLayer objects
+             *
+             * @param kruizeLayerEntryList List of KruizeLMLayerEntry database objects to be converted
+             * @return List of KruizeLayer domain objects
+             * @throws Exception
+             */
+            public static List<KruizeLayer> convertLayerEntryToLayerObject(List<KruizeLMLayerEntry> kruizeLayerEntryList) throws LayerConversionException {
+                List<KruizeLayer> kruizeLayerList = new ArrayList<>();
+
+                // Will throw an exception if any of the layer conversion gets failed
+                // Intentionally not returning partial list of layers which can effect the recommendations
+                for (KruizeLMLayerEntry entry : kruizeLayerEntryList) {
+                    try {
+                        if (null == entry)
+                            continue;
+
+                        KruizeLayer kruizeLayer = convertLayerDBObjToLayerObject(entry);
+                        kruizeLayerList.add(kruizeLayer);
+
+                    } catch (LayerConversionException e) {
+                        LOGGER.error(AnalyzerErrorConstants.ConversionErrors.LayerConversionError.ERROR_LAYER_ENTRY_TO_LAYER_OBJ, e.getMessage());
+                        throw e;
+                    }
+                }
+                return kruizeLayerList;
+            }
+        }
     }
 }

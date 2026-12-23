@@ -1,6 +1,8 @@
 package com.autotune.analyzer.serviceObjects;
 
 import com.autotune.analyzer.exceptions.InvalidValueException;
+import com.autotune.analyzer.exceptions.MonitoringAgentNotSupportedException;
+import com.autotune.analyzer.kruizeLayer.*;
 import com.autotune.analyzer.kruizeObject.*;
 import com.autotune.analyzer.metadataProfiles.MetadataProfile;
 import com.autotune.analyzer.performanceProfiles.PerformanceProfile;
@@ -128,6 +130,9 @@ public class Converters {
             for (ContainerAPIObject containerAPIObject : kubernetesAPIObject.getContainerAPIObjects()) {
                 ContainerData containerData = new ContainerData(containerAPIObject.getContainer_name(),
                         containerAPIObject.getContainer_image_name(), new ContainerRecommendations(), null);
+                if (null != containerAPIObject.getLayerMap() && !containerAPIObject.getLayerMap().isEmpty()) {
+                    containerData.setLayerMap(containerAPIObject.getLayerMap());
+                }
                 containerDataHashMap.put(containerData.getContainer_name(), containerData);
             }
             k8sObject.setContainerDataMap(containerDataHashMap);
@@ -150,11 +155,32 @@ public class Converters {
         }
 
 
+        /**
+         * Builds the list-recommendations API object for one experiment. The container and namespace data are
+         * always copied first, so the caller can change the result without touching the experiment. This is the
+         * behaviour every caller had before the updateRecommendations changes.
+         */
         public static ListRecommendationsAPIObject convertKruizeObjectToListRecommendationSO(
                 KruizeObject kruizeObject,
                 boolean getLatest,
                 boolean checkForTimestamp,
                 Timestamp monitoringEndTime) {
+            return convertKruizeObjectToListRecommendationSO(kruizeObject, getLatest, checkForTimestamp, monitoringEndTime, true);
+        }
+
+        /**
+         * Same as {@link #convertKruizeObjectToListRecommendationSO(KruizeObject, boolean, boolean, Timestamp)}, but
+         * with {@code copyData} false and nothing to filter ({@code getLatest} and {@code checkForTimestamp} both
+         * false) the result uses the experiment's own recommendation maps instead of a copy. Only the
+         * updateRecommendations path uses this: its experiment is loaded for that one request and the result is only
+         * turned into JSON and saved. Do not change the recommendation data of a result built with copyData false.
+         */
+        public static ListRecommendationsAPIObject convertKruizeObjectToListRecommendationSO(
+                KruizeObject kruizeObject,
+                boolean getLatest,
+                boolean checkForTimestamp,
+                Timestamp monitoringEndTime,
+                boolean copyData) {
             ListRecommendationsAPIObject listRecommendationsAPIObject = new ListRecommendationsAPIObject();
             try {
                 listRecommendationsAPIObject.setApiVersion(AnalyzerConstants.VersionConstants.APIVersionConstants.CURRENT_LIST_RECOMMENDATIONS_VERSION);
@@ -168,9 +194,9 @@ public class Converters {
                     kubernetesAPIObject = new KubernetesAPIObject(k8sObject.getName(), k8sObject.getType(), k8sObject.getNamespace());
                     // namespace recommendations experiment type
                     if (kruizeObject.isNamespaceExperiment()) {
-                        processNamespaceRecommendations(k8sObject, kubernetesAPIObject, checkForTimestamp, getLatest, monitoringEndTime);
+                        processNamespaceRecommendations(k8sObject, kubernetesAPIObject, checkForTimestamp, getLatest, monitoringEndTime, copyData);
                     }
-                    processContainerRecommendations(k8sObject, kubernetesAPIObject, checkForTimestamp, getLatest, monitoringEndTime);
+                    processContainerRecommendations(k8sObject, kubernetesAPIObject, checkForTimestamp, getLatest, monitoringEndTime, copyData);
                     kubernetesAPIObjects.add(kubernetesAPIObject);
                 }
                 listRecommendationsAPIObject.setKubernetesObjects(kubernetesAPIObjects);
@@ -181,10 +207,16 @@ public class Converters {
         }
 
         private static void processNamespaceRecommendations(K8sObject k8sObject, KubernetesAPIObject kubernetesAPIObject,
-                                                            boolean checkForTimestamp, boolean getLatest, Timestamp monitoringEndTime) {
+                                                            boolean checkForTimestamp, boolean getLatest, Timestamp monitoringEndTime,
+                                                            boolean copyData) {
             NamespaceData clonedNamespaceData = null;
             if(k8sObject.getNamespaceDataMap() != null && k8sObject.getNamespace() != null && k8sObject.getNamespaceDataMap().containsKey(k8sObject.getNamespace())) {
-                clonedNamespaceData = Utils.getClone(k8sObject.getNamespaceDataMap().get(k8sObject.getNamespace()), NamespaceData.class);
+                NamespaceData storedNamespaceData = k8sObject.getNamespaceDataMap().get(k8sObject.getNamespace());
+                if (copyData || checkForTimestamp || getLatest) {
+                    clonedNamespaceData = Utils.getClone(storedNamespaceData, NamespaceData.class);
+                } else {
+                    clonedNamespaceData = storedNamespaceData;
+                }
             }
             if (clonedNamespaceData != null && clonedNamespaceData.getNamespaceRecommendations() != null
             && clonedNamespaceData.getNamespaceRecommendations().getData() != null) {
@@ -205,11 +237,17 @@ public class Converters {
         }
 
         private static void processContainerRecommendations(K8sObject k8sObject, KubernetesAPIObject kubernetesAPIObject,
-                                                            boolean checkForTimestamp, boolean getLatest, Timestamp monitoringEndTime) {
+                                                            boolean checkForTimestamp, boolean getLatest, Timestamp monitoringEndTime,
+                                                            boolean copyData) {
             List<ContainerAPIObject> containerAPIObjects = new ArrayList<>();
 
             for (ContainerData containerData : k8sObject.getContainerDataMap().values()) {
-                ContainerData clonedContainerData = Utils.getClone(containerData, ContainerData.class);
+                ContainerData clonedContainerData;
+                if (copyData || checkForTimestamp || getLatest) {
+                    clonedContainerData = Utils.getClone(containerData, ContainerData.class);
+                } else {
+                    clonedContainerData = containerData;
+                }
 
                 if (clonedContainerData != null) {
                     HashMap<Timestamp, MappedRecommendationForTimestamp> recommendations = clonedContainerData.getContainerRecommendations().getData();
@@ -393,41 +431,54 @@ public class Converters {
             return experimentResultData;
         }
 
-        public static PerformanceProfile convertInputJSONToCreatePerfProfile(String inputData) throws InvalidValueException {
+        public static PerformanceProfile convertInputJSONToCreatePerfProfile(String inputData) throws InvalidValueException, Exception {
             PerformanceProfile performanceProfile = null;
+            SloInfo sloInfo = null;
             if (inputData != null) {
                 JSONObject jsonObject = new JSONObject(inputData);
-                String perfProfileName = jsonObject.getString(AnalyzerConstants.AutotuneObjectConstants.NAME);
-                Double profileVersion = jsonObject.has(AnalyzerConstants.PROFILE_VERSION) ? jsonObject.getDouble(AnalyzerConstants.PROFILE_VERSION) : null;
+                String perfProfileName = jsonObject.has(AnalyzerConstants.AutotuneObjectConstants.NAME) ? jsonObject.getString(AnalyzerConstants.AutotuneObjectConstants.NAME) : null;
+                double profileVersion = jsonObject.has(AnalyzerConstants.PROFILE_VERSION) ? jsonObject.getDouble(AnalyzerConstants.PROFILE_VERSION) : AnalyzerConstants.PerformanceProfileConstants.ZERO_VALUE;
                 String k8sType = jsonObject.has(AnalyzerConstants.PerformanceProfileConstants.K8S_TYPE) ? jsonObject.getString(AnalyzerConstants.PerformanceProfileConstants.K8S_TYPE) : null;
-                JSONObject sloJsonObject = jsonObject.getJSONObject(AnalyzerConstants.AutotuneObjectConstants.SLO);
-                JSONArray functionVariableArray = sloJsonObject.getJSONArray(AnalyzerConstants.AutotuneObjectConstants.FUNCTION_VARIABLES);
-                ArrayList<Metric> functionVariablesList = new ArrayList<>();
-                for (Object object : functionVariableArray) {
-                    JSONObject functionVarObj = (JSONObject) object;
-                    String name = functionVarObj.getString(AnalyzerConstants.AutotuneObjectConstants.NAME);
-                    String datasource = functionVarObj.getString(AnalyzerConstants.AutotuneObjectConstants.DATASOURCE);
-                    String query = functionVarObj.has(AnalyzerConstants.AutotuneObjectConstants.QUERY) ? functionVarObj.getString(AnalyzerConstants.AutotuneObjectConstants.QUERY) : null;
-                    String valueType = functionVarObj.getString(AnalyzerConstants.AutotuneObjectConstants.VALUE_TYPE);
-                    String kubeObject = functionVarObj.has(AnalyzerConstants.KUBERNETES_OBJECT) ? functionVarObj.getString(AnalyzerConstants.KUBERNETES_OBJECT) : null;
-                    Metric metric = new Metric(name, query, datasource, valueType, kubeObject);
-                    JSONArray aggrFunctionArray = functionVarObj.has(AnalyzerConstants.AGGREGATION_FUNCTIONS) ? functionVarObj.getJSONArray(AnalyzerConstants.AGGREGATION_FUNCTIONS) : null;
-                    for (Object innerObject : aggrFunctionArray) {
-                        JSONObject aggrFuncJsonObject = (JSONObject) innerObject;
-                        HashMap<String, AggregationFunctions> aggregationFunctionsMap = new HashMap<>();
-                        String function = aggrFuncJsonObject.getString(AnalyzerConstants.FUNCTION);
-                        String aggrFuncQuery = aggrFuncJsonObject.getString(KruizeConstants.JSONKeys.QUERY);
-                        String version = aggrFuncJsonObject.has(KruizeConstants.JSONKeys.VERSION) ? aggrFuncJsonObject.getString(KruizeConstants.JSONKeys.VERSION) : null;
-                        AggregationFunctions aggregationFunctions = new AggregationFunctions(function, aggrFuncQuery, version);
-                        aggregationFunctionsMap.put(function, aggregationFunctions);
-                        metric.setAggregationFunctionsMap(aggregationFunctionsMap);
+                JSONObject sloJsonObject = jsonObject.has(AnalyzerConstants.AutotuneObjectConstants.SLO) ? jsonObject.getJSONObject(AnalyzerConstants.AutotuneObjectConstants.SLO) : null;
+                if (sloJsonObject != null) {
+                    JSONArray functionVariableArray = sloJsonObject.has(AnalyzerConstants.AutotuneObjectConstants.FUNCTION_VARIABLES) ? sloJsonObject.getJSONArray(AnalyzerConstants.AutotuneObjectConstants.FUNCTION_VARIABLES) : null;
+                    ArrayList<Metric> functionVariablesList = new ArrayList<>();
+                    if (functionVariableArray != null) {
+                        for (Object object : functionVariableArray) {
+                            JSONObject functionVarObj = (JSONObject) object;
+                            String name = functionVarObj.optString(AnalyzerConstants.AutotuneObjectConstants.NAME, null);
+                            String datasource = functionVarObj.optString(AnalyzerConstants.AutotuneObjectConstants.DATASOURCE, null);
+                            String query = functionVarObj.optString(AnalyzerConstants.AutotuneObjectConstants.QUERY, null);
+                            String valueType = functionVarObj.optString(AnalyzerConstants.AutotuneObjectConstants.VALUE_TYPE, null);
+                            String kubeObject = functionVarObj.optString(AnalyzerConstants.KUBERNETES_OBJECT, null);
+                            Metric metric = new Metric(name, query, datasource, valueType, kubeObject);
+                            JSONArray aggrFunctionArray = functionVarObj.optJSONArray(AnalyzerConstants.AGGREGATION_FUNCTIONS);
+                            if (aggrFunctionArray != null) {
+                                HashMap<String, AggregationFunctions> aggregationFunctionsMap = new HashMap<>();
+                                for (Object innerObject : aggrFunctionArray) {
+                                    try {
+                                        JSONObject aggrFuncJsonObject = (JSONObject) innerObject;
+                                        String function = aggrFuncJsonObject.optString(AnalyzerConstants.FUNCTION, null);
+                                        String aggrFuncQuery = aggrFuncJsonObject.optString(KruizeConstants.JSONKeys.QUERY, null);
+                                        String version = aggrFuncJsonObject.optString(KruizeConstants.JSONKeys.VERSION, null);
+                                        AggregationFunctions aggregationFunctions = new AggregationFunctions(function, aggrFuncQuery, version);
+                                        aggregationFunctionsMap.put(function, aggregationFunctions);
+                                    } catch (Exception e) {
+                                        LOGGER.info(e.getMessage());
+                                        throw new Exception(e.getMessage());
+                                    }
+                                }
+                                metric.setAggregationFunctionsMap(aggregationFunctionsMap);
+                            }
+                            functionVariablesList.add(metric);
+                        }
                     }
-                    functionVariablesList.add(metric);
+                    String sloClass = sloJsonObject.has(AnalyzerConstants.AutotuneObjectConstants.SLO_CLASS) ? sloJsonObject.get(AnalyzerConstants.AutotuneObjectConstants.SLO_CLASS).toString() : null;
+                    String direction = sloJsonObject.has(AnalyzerConstants.AutotuneObjectConstants.DIRECTION) ? sloJsonObject.get(AnalyzerConstants.AutotuneObjectConstants.DIRECTION).toString() : null;
+                    JSONObject objectiveFunctionJson = sloJsonObject.optJSONObject(AnalyzerConstants.AutotuneObjectConstants.OBJECTIVE_FUNCTION);
+                    ObjectiveFunction objectiveFunction = objectiveFunctionJson != null ? new Gson().fromJson(objectiveFunctionJson.toString(), ObjectiveFunction.class) : null;
+                    sloInfo = new SloInfo(sloClass, objectiveFunction, direction, functionVariablesList);
                 }
-                String sloClass = sloJsonObject.has(AnalyzerConstants.AutotuneObjectConstants.SLO_CLASS) ? sloJsonObject.get(AnalyzerConstants.AutotuneObjectConstants.SLO_CLASS).toString() : null;
-                String direction = sloJsonObject.has(AnalyzerConstants.AutotuneObjectConstants.DIRECTION) ? sloJsonObject.get(AnalyzerConstants.AutotuneObjectConstants.DIRECTION).toString() : null;
-                ObjectiveFunction objectiveFunction = new Gson().fromJson(sloJsonObject.getJSONObject(AnalyzerConstants.AutotuneObjectConstants.OBJECTIVE_FUNCTION).toString(), ObjectiveFunction.class);
-                SloInfo sloInfo = new SloInfo(sloClass, objectiveFunction, direction, functionVariablesList);
                 performanceProfile = new PerformanceProfile(perfProfileName, profileVersion, k8sType, sloInfo);
             }
             return performanceProfile;
@@ -523,6 +574,94 @@ public class Converters {
                 metadataProfile = new MetadataProfile(apiVersion, kind, metadata, profileVersion, k8sType, datasource, queryVariablesList);
             }
             return metadataProfile;
+        }
+
+        public static KruizeLayer convertInputJSONToCreateLayer(String inputData) throws Exception, MonitoringAgentNotSupportedException {
+            KruizeLayer kruizeLayer = null;
+
+            if (inputData != null) {
+                JSONObject jsonObject = new JSONObject(inputData);
+                String apiVersion = jsonObject.getString(AnalyzerConstants.API_VERSION);
+                String kind = jsonObject.getString(AnalyzerConstants.KIND);
+
+                // Parse metadata
+                JSONObject metadataObject = jsonObject.optJSONObject(AnalyzerConstants.AutotuneObjectConstants.METADATA);
+                String name = null;
+                if (metadataObject != null) {
+                    name = metadataObject.optString(AnalyzerConstants.AutotuneObjectConstants.NAME, null);
+                }
+
+                // Parse basic layer fields
+                String layerName = jsonObject.optString(AnalyzerConstants.AutotuneConfigConstants.LAYER_NAME, null);
+                String details = jsonObject.has(AnalyzerConstants.AutotuneConfigConstants.DETAILS) ? jsonObject.getString(AnalyzerConstants.AutotuneConfigConstants.DETAILS) : null;
+
+                // Parse layer_presence
+                String presence = null;
+                List<LayerPresenceQuery> queries = null;
+                String labelName = null;
+                String labelValue = null;
+
+                JSONObject layerPresenceObject = jsonObject.optJSONObject("layer_presence");
+                if (layerPresenceObject != null) {
+                    presence = layerPresenceObject.has("presence") ? layerPresenceObject.getString("presence") : null;
+
+                    // Parse queries array if present
+                    if (layerPresenceObject.has("queries")) {
+                        JSONArray queriesArray = layerPresenceObject.getJSONArray("queries");
+                        queries = new ArrayList<>();
+                        for (Object queryObj : queriesArray) {
+                            JSONObject queryJsonObject = (JSONObject) queryObj;
+                            String datasource = queryJsonObject.getString("datasource");
+                            String query = queryJsonObject.getString("query");
+                            String key = queryJsonObject.has("key") ? queryJsonObject.getString("key") : null;
+                            LayerPresenceQuery layerPresenceQuery = new LayerPresenceQuery(datasource, query, key);
+                            queries.add(layerPresenceQuery);
+                        }
+                    }
+
+                    // Parse label array if present
+                    if (layerPresenceObject.has("label")) {
+                        JSONArray labelArray = layerPresenceObject.getJSONArray("label");
+                        if (labelArray.length() > 0) {
+                            JSONObject labelObject = labelArray.getJSONObject(0);
+                            labelName = labelObject.getString("name");
+                            labelValue = labelObject.getString("value");
+                        }
+                    }
+                }
+
+                // Parse tunables array
+                ArrayList<Tunable> tunables = null;
+                JSONArray tunablesArray = jsonObject.optJSONArray("tunables");
+                if (tunablesArray != null) {
+                    tunables = new ArrayList<>();
+                    for (Object tunableObj : tunablesArray) {
+                        JSONObject tunableJsonObject = (JSONObject) tunableObj;
+                        Tunable tunable = new Gson().fromJson(tunableJsonObject.toString(), Tunable.class);
+                        tunables.add(tunable);
+                    }
+                }
+
+                // Create LayerMetadata object
+                LayerMetadata metadata = new LayerMetadata();
+                metadata.setName(name);
+
+                // Create LayerPresence object
+                LayerPresence layerPresence = new LayerPresence();
+                layerPresence.setPresence(presence);
+                layerPresence.setQueries(queries);
+
+                // Convert label name/value to List<LayerPresenceLabel> if present
+                if (labelName != null && labelValue != null) {
+                    List<LayerPresenceLabel> labels = new ArrayList<>();
+                    labels.add(new LayerPresenceLabel(labelName, labelValue));
+                    layerPresence.setLabel(labels);
+                }
+
+                kruizeLayer = new KruizeLayer(apiVersion, kind, metadata, layerName,
+                        details, layerPresence, tunables);
+            }
+            return kruizeLayer;
         }
 
 
