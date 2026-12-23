@@ -535,6 +535,13 @@ function form_curl_cmd() {
 			NAMESPACE="openshift-tuning"
 			local scheme="${KRUIZE_SCHEME:-http}"
 			if [ "${scheme}" == "https" ]; then
+				if oc get route "${service}" -n "${NAMESPACE}" &>/dev/null; then
+					local existing_tls
+					existing_tls=$(oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.tls.termination}' 2>/dev/null)
+					if [ -z "${existing_tls}" ]; then
+						oc delete route "${service}" -n "${NAMESPACE}" 2>/dev/null || true
+					fi
+				fi
 				oc create route edge "${service}" --service="${service}" -n "${NAMESPACE}" 2>/dev/null || true
 				SERVER_IP=$(oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.host}')
 			else

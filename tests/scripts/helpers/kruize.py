@@ -31,7 +31,18 @@ def form_kruize_url(cluster_type, SERVER_IP=None):
 
     scheme = os.environ.get('KRUIZE_SCHEME', 'http')
 
-    if SERVER_IP != None:
+    if cluster_type == "openshift" and scheme == "https":
+        existing_tls = subprocess.run(
+            ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.tls.termination}"'],
+            shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        tls_value = existing_tls.stdout.decode('utf-8').strip().strip('"')
+        if existing_tls.returncode == 0 and not tls_value:
+            subprocess.run(['oc delete route kruize -n openshift-tuning'],
+                          shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess.run(['oc create route edge kruize --service=kruize -n openshift-tuning'],
+                      shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    if SERVER_IP is not None:
         URL = scheme + "://" + str(SERVER_IP)
         print("\nKRUIZE AUTOTUNE URL = ", URL)
         return
@@ -64,26 +75,23 @@ def form_kruize_url(cluster_type, SERVER_IP=None):
             URL = "http://" + str(SERVER_IP) + ":" + str(AUTOTUNE_PORT)
 
     elif cluster_type == "openshift":
-        if scheme == "https":
-            subprocess.run(['oc create route edge kruize --service=kruize -n openshift-tuning'],
-                           shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        else:
+        if scheme != "https":
             subprocess.run(['oc expose svc/kruize -n openshift-tuning'], shell=True, stdout=subprocess.PIPE)
 
-    ip = subprocess.run(
-        ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.host}"'],
-        shell=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE)
-    subprocess.run(['oc annotate route kruize -n openshift-tuning --overwrite haproxy.router.openshift.io/timeout=300s'],
-                   shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    SERVER_IP = ip.stdout.decode('utf-8').strip('\n').strip('"')
-    if ip.returncode != 0 or not SERVER_IP:
-        raise RuntimeError(
-            "Unable to determine the Kruize route host: route 'kruize' not found in namespace "
-            f"'openshift-tuning' (oc exit code {ip.returncode}): {ip.stderr.decode('utf-8').strip()}")
-    print("IP = ", SERVER_IP)
-    URL = scheme + "://" + str(SERVER_IP)
+        ip = subprocess.run(
+            ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.host}"'],
+            shell=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE)
+        subprocess.run(['oc annotate route kruize -n openshift-tuning --overwrite haproxy.router.openshift.io/timeout=300s'],
+                       shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        SERVER_IP = ip.stdout.decode('utf-8').strip('\n').strip('"')
+        if ip.returncode != 0 or not SERVER_IP:
+            raise RuntimeError(
+                "Unable to determine the Kruize route host: route 'kruize' not found in namespace "
+                f"'openshift-tuning' (oc exit code {ip.returncode}): {ip.stderr.decode('utf-8').strip()}")
+        print("IP = ", SERVER_IP)
+        URL = scheme + "://" + str(SERVER_IP)
 
     print("\nKRUIZE AUTOTUNE URL = ", URL)
 
