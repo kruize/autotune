@@ -180,7 +180,8 @@ public class BulkConfigUpdateRequest {
         }
         return (recommendationSettings.getScheduling() != null && !recommendationSettings.getScheduling().trim().isEmpty()) ||
                 (recommendationSettings.getTerms() != null && !recommendationSettings.getTerms().isEmpty()) ||
-                (recommendationSettings.getModels() != null && !recommendationSettings.getModels().isEmpty());
+                (recommendationSettings.getModels() != null && !recommendationSettings.getModels().isEmpty()) ||
+                (recommendationSettings.getResourceScopeSettings() != null);
     }
 
     /**

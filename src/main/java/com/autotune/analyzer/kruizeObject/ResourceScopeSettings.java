@@ -51,8 +51,16 @@ public class ResourceScopeSettings {
         return cpu;
     }
 
+    public void setCpu(List<String> cpu) {
+        this.cpu = cpu;
+    }
+
     public List<String> getMemory() {
         return memory;
+    }
+
+    public void setMemory(List<String> memory) {
+        this.memory = memory;
     }
 
     /**

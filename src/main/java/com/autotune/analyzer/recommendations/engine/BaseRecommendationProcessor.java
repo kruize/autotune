@@ -201,10 +201,11 @@ public abstract class BaseRecommendationProcessor {
      *
      * @param variationItem the requests variation of the resource, may be null
      * @param isIdle        true if the resource is idle (CPU only)
+     * @return the scope, or null when the variation is unavailable (callers should not filter)
      */
     protected RecommendationScope classifyResource(RecommendationConfigItem variationItem, boolean isIdle) {
         if (isIdle) return RecommendationScope.IDLE;
-        if (null == variationItem || null == variationItem.getAmount()) return RecommendationScope.OPTIMISED;
+        if (null == variationItem || null == variationItem.getAmount()) return null;
         double amount = variationItem.getAmount();
         if (amount > 0.0) return RecommendationScope.UNDER_PROVISIONED;
         if (amount < 0.0) return RecommendationScope.OVER_PROVISIONED;
@@ -250,12 +251,14 @@ public abstract class BaseRecommendationProcessor {
                     && (rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_IDLE)
                     || rec.getNotificationHashMap().containsKey(RecommendationConstants.NotificationCodes.NOTICE_CPU_RECORDS_ARE_ZERO));
             RecommendationConfigItem cpuVariation = (null != requests) ? requests.get(AnalyzerConstants.RecommendationItem.CPU) : null;
-            if (!cpuScopes.contains(classifyResource(cpuVariation, isCpuIdle))) return true;
+            RecommendationScope cpuScope = classifyResource(cpuVariation, isCpuIdle);
+            if (null != cpuScope && !cpuScopes.contains(cpuScope)) return true;
         }
 
         if (!memAll) {
             RecommendationConfigItem memVariation = (null != requests) ? requests.get(AnalyzerConstants.RecommendationItem.MEMORY) : null;
-            return !memScopes.contains(classifyResource(memVariation, false));
+            RecommendationScope memScope = classifyResource(memVariation, false);
+            return null != memScope && !memScopes.contains(memScope);
         }
 
         return false;

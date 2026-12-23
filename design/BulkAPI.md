@@ -72,6 +72,10 @@ progress of the job.
   "term_settings": {
     "terms": ["short", "medium", "long"]
   },
+  "resource_scope_settings": {
+    "cpu": ["under-provisioned", "over-provisioned"],
+    "memory": ["under-provisioned"]
+  },
   "webhook": {
     "url": "http://127.0.0.1:8080/webhook"
   }
@@ -114,6 +118,13 @@ progress of the job.
 - **cluster_name:** (Optional) The cluster name to use for all experiments created in this bulk job. If provided, this
   overrides the cluster name from datasource metadata. If not provided, the cluster name from metadata will be used.
   Must be a non-empty string and must not exceed 253 characters.
+
+- **resource_scope_settings:** (Optional) Filters recommendations by CPU and/or memory provisioning state. Each key
+  (`cpu`, `memory`) accepts a list of scope values. Only recommendations whose resource classification matches the
+  specified scopes will be included. If a key is absent, that resource is unconstrained (all scopes pass).
+    - Valid CPU scopes: `under-provisioned`, `over-provisioned`, `optimised`, `idle`, `all`
+    - Valid memory scopes: `under-provisioned`, `over-provisioned`, `optimised`, `all` (`idle` is not valid for memory)
+    - If not provided, the model default applies.
 
 ### Success Response
 

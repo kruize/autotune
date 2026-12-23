@@ -252,6 +252,9 @@ public class BulkConfigService extends HttpServlet {
                     if (updateSettings.getModels() != null && !updateSettings.getModels().isEmpty()) {
                         existingSettings.setModels(updateSettings.getModels());
                     }
+                    if (updateSettings.getResourceScopeSettings() != null) {
+                        existingSettings.setResourceScopeSettings(updateSettings.getResourceScopeSettings());
+                    }
                     existingConfig.setRecommendationSettings(existingSettings);
                 }
             }
@@ -422,9 +425,10 @@ public class BulkConfigService extends HttpServlet {
     private void sendErrorResponse(HttpServletResponse resp, PrintWriter out, int statusCode, String message) {
         try {
             resp.setStatus(statusCode);
-            String errorJson = String.format("{\"error\":\"%s\",\"status\":%d}",
-                    message.replace("\"", "\\\""), statusCode);
-            out.write(errorJson);
+            java.util.Map<String, Object> errorMap = new java.util.LinkedHashMap<>();
+            errorMap.put("error", message);
+            errorMap.put("status", statusCode);
+            out.write(objectMapper.writeValueAsString(errorMap));
         } catch (Exception e) {
             LOGGER.error("Error sending error response: {}", e.getMessage(), e);
         }
