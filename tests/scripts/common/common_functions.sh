@@ -533,16 +533,29 @@ function form_curl_cmd() {
 	case "${cluster_type}" in
 		openshift)
 			NAMESPACE="openshift-tuning"
-			oc expose svc/"${service}" -n "${NAMESPACE}"
-
-			SERVER_IP=$(oc status --namespace="${NAMESPACE}" \
-				| grep "${service}" \
-				| grep port \
-				| cut -d " " -f1 \
-				| cut -d "/" -f3)
+			local scheme="${KRUIZE_SCHEME:-http}"
+			if [ "${scheme}" == "https" ]; then
+				if oc get route "${service}" -n "${NAMESPACE}" &>/dev/null; then
+					local existing_tls
+					existing_tls=$(oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.tls.termination}' 2>/dev/null)
+					if [ -z "${existing_tls}" ]; then
+						oc delete route "${service}" -n "${NAMESPACE}" 2>/dev/null || true
+					fi
+				fi
+				oc create route edge "${service}" --service="${service}" -n "${NAMESPACE}" 2>/dev/null || true
+				SERVER_IP=$(oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.host}')
+			else
+				oc expose svc/"${service}" -n "${NAMESPACE}" 2>/dev/null || true
+				SERVER_IP=$(oc status --namespace="${NAMESPACE}" \
+					| grep "${service}" \
+					| grep port \
+					| cut -d " " -f1 \
+					| cut -d "/" -f3)
+			fi
+			oc annotate route "${service}" -n "${NAMESPACE}" --overwrite haproxy.router.openshift.io/timeout=300s 2>/dev/null || true
 
 			echo "IP = ${SERVER_IP}"
-			AUTOTUNE_URL="http://${SERVER_IP}"
+			AUTOTUNE_URL="${scheme}://${SERVER_IP}"
 		;;
 
 		minikube)
