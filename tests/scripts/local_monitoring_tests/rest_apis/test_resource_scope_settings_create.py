@@ -13,6 +13,8 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 """
+import uuid
+
 import pytest
 import sys
 
@@ -24,6 +26,8 @@ from helpers.utils import *
 
 # Tests for recommendation_settings.resource_scope_settings in the createExperiment API.
 # No workload data is needed, only the prerequisites of the existing create experiment tests.
+
+_run_id = uuid.uuid4().hex[:8]
 
 
 def _create_and_cleanup(experiment_name, cluster_type, **exp_kwargs):
@@ -63,7 +67,7 @@ def test_create_exp_resource_scope_settings_valid(test_name, experiment_type, mo
     Test Description: This test validates that createExperiment accepts valid resource_scope_settings
     for container and namespace experiments.
     """
-    response = _create_and_cleanup("tfb-" + test_name.replace("_", "-"), cluster_type,
+    response = _create_and_cleanup(f"tfb-{test_name.replace('_', '-')}-{_run_id}", cluster_type,
                                    experiment_type=experiment_type, models=models,
                                    resource_scope_settings=resource_scope_settings)
     data = response.json()
@@ -87,13 +91,14 @@ def test_create_exp_resource_scope_settings_valid(test_name, experiment_type, mo
     ("scope_valid_cpu_unknown_memory", None, {"cpu": [IDLE], "memory": ["bogus"]},
      CREATE_EXP_INVALID_MEMORY_SCOPE % "bogus"),
     ("scope_blank_cpu_scope", None, {"cpu": [""]}, CREATE_EXP_INVALID_CPU_SCOPE % ""),
+    ("scope_blank_memory_scope", None, {"memory": [""]}, CREATE_EXP_INVALID_MEMORY_SCOPE % ""),
 ])
 def test_create_exp_resource_scope_settings_invalid(test_name, models, resource_scope_settings, expected_error_msg, cluster_type):
     """
     Test Description: This test validates that createExperiment rejects an unknown model and invalid
     resource_scope_settings with HTTP 400 and the expected error message.
     """
-    response = _create_and_cleanup("tfb-" + test_name.replace("_", "-"), cluster_type,
+    response = _create_and_cleanup(f"tfb-{test_name.replace('_', '-')}-{_run_id}", cluster_type,
                                    models=models, resource_scope_settings=resource_scope_settings)
     data = response.json()
 
@@ -109,7 +114,7 @@ def test_create_exp_resource_scope_settings_control_characters(cluster_type):
     and does not cause a server error.
     """
     scope_value = "x\r\ny"
-    response = _create_and_cleanup("tfb-scope-control-characters", cluster_type,
+    response = _create_and_cleanup(f"tfb-scope-control-chars-{_run_id}", cluster_type,
                                    resource_scope_settings={"cpu": [scope_value]})
     data = response.json()
 

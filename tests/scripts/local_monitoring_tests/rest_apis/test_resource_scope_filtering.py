@@ -15,6 +15,8 @@ limitations under the License.
 """
 import itertools
 import json
+import uuid
+from pathlib import Path
 
 import pytest
 import sys
@@ -34,6 +36,8 @@ from helpers.utils import *
 
 ALL_MODELS = ["cost", "performance"]
 SCOPE_ALL_ALL = {"cpu": [SCOPE_ALL], "memory": [SCOPE_ALL]}
+_TEST_DIR = Path(__file__).resolve().parent
+_run_id = uuid.uuid4().hex[:8]
 
 
 def _install_profiles(cluster_type):
@@ -53,7 +57,7 @@ def _install_profiles(cluster_type):
 
     delete_and_create_metadata_profile()
 
-    input_json_file = "../json_files/import_metadata.json"
+    input_json_file = str(_TEST_DIR.parent / "json_files" / "import_metadata.json")
     response = delete_metadata(input_json_file)
     print("delete metadata = ", response.status_code)
     response = import_metadata(input_json_file)
@@ -96,30 +100,33 @@ def _scoped_vs_unscoped(cluster_type, test_name, resource_scope_settings, experi
     (unscoped recommendations, scoped recommendations) as {(term, model): engine_object} maps.
     """
     _install_profiles(cluster_type)
-    suffix = test_name.replace("_", "-")
+    suffix = f"{test_name.replace('_', '-')}-{_run_id}"
     reference_models = ALL_MODELS if models is None else models
 
-    reference_file, reference_json = _create_generate_list("tfb-ref-" + suffix, experiment_type,
-                                                           models=reference_models,
-                                                           resource_scope_settings=SCOPE_ALL_ALL)
-    scoped_file, scoped_json = _create_generate_list("tfb-scoped-" + suffix, experiment_type,
-                                                     models=reference_models,
-                                                     resource_scope_settings=resource_scope_settings)
-    _cleanup(reference_file, scoped_file)
+    reference_file = scoped_file = None
+    try:
+        reference_file, reference_json = _create_generate_list("tfb-ref-" + suffix, experiment_type,
+                                                               models=reference_models,
+                                                               resource_scope_settings=SCOPE_ALL_ALL)
+        scoped_file, scoped_json = _create_generate_list("tfb-scoped-" + suffix, experiment_type,
+                                                         models=reference_models,
+                                                         resource_scope_settings=resource_scope_settings)
 
-    unscoped = get_model_recommendations(reference_json)
-    scoped = get_model_recommendations(scoped_json)
-    if not unscoped:
-        pytest.skip("No recommendations were generated for the unscoped experiment, nothing to compare")
+        unscoped = get_model_recommendations(reference_json)
+        scoped = get_model_recommendations(scoped_json)
+        if not unscoped:
+            pytest.skip("No recommendations were generated for the unscoped experiment, nothing to compare")
 
-    # Every returned model must satisfy the scope on its own data
-    assert set(scoped.keys()) == expected_models_for_scope(scoped, resource_scope_settings), \
-        f"Scoped result contains a model that does not match {resource_scope_settings}"
-    # Nothing that matches the scope may be dropped
-    expected = expected_models_for_scope(unscoped, resource_scope_settings)
-    assert set(scoped.keys()) == expected, \
-        f"Expected {sorted(expected)} for {resource_scope_settings}, got {sorted(scoped.keys())}"
-    return unscoped, scoped
+        # Every returned model must satisfy the scope on its own data
+        assert set(scoped.keys()) == expected_models_for_scope(scoped, resource_scope_settings), \
+            f"Scoped result contains a model that does not match {resource_scope_settings}"
+        # Nothing that matches the scope may be dropped
+        expected = expected_models_for_scope(unscoped, resource_scope_settings)
+        assert set(scoped.keys()) == expected, \
+            f"Expected {sorted(expected)} for {resource_scope_settings}, got {sorted(scoped.keys())}"
+        return unscoped, scoped
+    finally:
+        _cleanup(*[f for f in (reference_file, scoped_file) if f])
 
 
 @pytest.mark.extended
@@ -164,18 +171,22 @@ def test_resource_scope_default_models_unchanged(cluster_type):
     """
     _install_profiles(cluster_type)
 
-    reference_file, reference_json = _create_generate_list("tfb-default-ref", models=["cost", "performance"],
-                                                           resource_scope_settings=SCOPE_ALL_ALL)
-    default_file, default_json = _create_generate_list("tfb-default-none")
-    _cleanup(reference_file, default_file)
+    reference_file = default_file = None
+    try:
+        reference_file, reference_json = _create_generate_list(f"tfb-default-ref-{_run_id}",
+                                                               models=["cost", "performance"],
+                                                               resource_scope_settings=SCOPE_ALL_ALL)
+        default_file, default_json = _create_generate_list(f"tfb-default-none-{_run_id}")
 
-    reference = get_model_recommendations(reference_json)
-    default = get_model_recommendations(default_json)
-    if not reference:
-        pytest.skip("No recommendations were generated, nothing to compare")
+        reference = get_model_recommendations(reference_json)
+        default = get_model_recommendations(default_json)
+        if not reference:
+            pytest.skip("No recommendations were generated, nothing to compare")
 
-    assert {model for _, model in default.keys()} <= {"cost", "performance"}
-    assert set(default.keys()) == set(reference.keys())
+        assert {model for _, model in default.keys()} <= {"cost", "performance"}
+        assert set(default.keys()) == set(reference.keys())
+    finally:
+        _cleanup(*[f for f in (reference_file, default_file) if f])
 
 
 @pytest.mark.extended
@@ -186,32 +197,33 @@ def test_resource_scope_all_models_filtered_out(cluster_type):
     """
     _install_profiles(cluster_type)
 
-    reference_file, reference_json = _create_generate_list("tfb-none-ref", models=ALL_MODELS,
-                                                           resource_scope_settings=SCOPE_ALL_ALL)
-    reference = get_model_recommendations(reference_json)
-    if not reference:
-        _cleanup(reference_file)
-        pytest.skip("No recommendations were generated, nothing to compare")
+    reference_file = scoped_file = None
+    try:
+        reference_file, reference_json = _create_generate_list(f"tfb-none-ref-{_run_id}", models=ALL_MODELS,
+                                                               resource_scope_settings=SCOPE_ALL_ALL)
+        reference = get_model_recommendations(reference_json)
+        if not reference:
+            pytest.skip("No recommendations were generated, nothing to compare")
 
-    # Find a cpu/memory combination that matches nothing in the live data
-    states = [UNDER_PROVISIONED, OVER_PROVISIONED, OPTIMISED]
-    unmatched_scope = None
-    for cpu_state, memory_state in itertools.product(states, states):
-        candidate = {"cpu": [cpu_state], "memory": [memory_state]}
-        if not expected_models_for_scope(reference, candidate):
-            unmatched_scope = candidate
-            break
-    if unmatched_scope is None:
-        _cleanup(reference_file)
-        pytest.skip("Every cpu/memory combination matches a model in the live data")
+        # Find a cpu/memory combination that matches nothing in the live data
+        states = [UNDER_PROVISIONED, OVER_PROVISIONED, OPTIMISED]
+        unmatched_scope = None
+        for cpu_state, memory_state in itertools.product(states, states):
+            candidate = {"cpu": [cpu_state], "memory": [memory_state]}
+            if not expected_models_for_scope(reference, candidate):
+                unmatched_scope = candidate
+                break
+        if unmatched_scope is None:
+            pytest.skip("Every cpu/memory combination matches a model in the live data")
 
-    scoped_file, scoped_json = _create_generate_list("tfb-none-scoped", models=ALL_MODELS,
-                                                     resource_scope_settings=unmatched_scope)
-    _cleanup(reference_file, scoped_file)
+        scoped_file, scoped_json = _create_generate_list(f"tfb-none-scoped-{_run_id}", models=ALL_MODELS,
+                                                         resource_scope_settings=unmatched_scope)
 
-    recommendations = scoped_json[0]["kubernetes_objects"][0]["containers"][0]["recommendations"]
-    assert len(recommendations["data"]) == 0
-    assert NOTIFICATION_CODE_FOR_NOT_ENOUGH_DATA in recommendations["notifications"]
+        recommendations = scoped_json[0]["kubernetes_objects"][0]["containers"][0]["recommendations"]
+        assert len(recommendations["data"]) == 0
+        assert NOTIFICATION_CODE_FOR_NOT_ENOUGH_DATA in recommendations["notifications"]
+    finally:
+        _cleanup(*[f for f in (reference_file, scoped_file) if f])
 
 
 @pytest.mark.extended
@@ -223,15 +235,26 @@ def test_resource_scope_applies_to_repeated_generation(cluster_type):
     _install_profiles(cluster_type)
     resource_scope_settings = {"memory": [UNDER_PROVISIONED]}
 
-    input_json_file, _ = _create_generate_list("tfb-repeat", models=["cost", "performance"],
-                                               resource_scope_settings=resource_scope_settings)
-    experiment_name = json.load(open(input_json_file))[0]["experiment_name"]
+    reference_file = input_json_file = None
+    try:
+        reference_file, reference_json = _create_generate_list(f"tfb-repeat-ref-{_run_id}",
+                                                               models=["cost", "performance"],
+                                                               resource_scope_settings=SCOPE_ALL_ALL)
+        reference = get_model_recommendations(reference_json)
+        if not reference:
+            pytest.skip("No recommendations were generated, nothing to compare")
 
-    response = generate_recommendations(experiment_name)
-    assert response.status_code == SUCCESS_STATUS_CODE
-    response = list_recommendations(experiment_name)
-    assert response.status_code == SUCCESS_200_STATUS_CODE
-    scoped = get_model_recommendations(response.json())
-    _cleanup(input_json_file)
+        input_json_file, _ = _create_generate_list(f"tfb-repeat-{_run_id}", models=["cost", "performance"],
+                                                   resource_scope_settings=resource_scope_settings)
+        experiment_name = json.load(open(input_json_file))[0]["experiment_name"]
 
-    assert set(scoped.keys()) == expected_models_for_scope(scoped, resource_scope_settings)
+        response = generate_recommendations(experiment_name)
+        assert response.status_code == SUCCESS_STATUS_CODE
+        response = list_recommendations(experiment_name)
+        assert response.status_code == SUCCESS_200_STATUS_CODE
+        scoped = get_model_recommendations(response.json())
+
+        expected = expected_models_for_scope(reference, resource_scope_settings)
+        assert set(scoped.keys()) == expected
+    finally:
+        _cleanup(*[f for f in (reference_file, input_json_file) if f])

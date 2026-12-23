@@ -537,7 +537,7 @@ def list_metric_profiles(name=None, verbose=None, logging=True):
 
 
 # Description: This function generates recommendation for the given experiment_name
-def generate_recommendations(experiment_name):
+def generate_recommendations(experiment_name, timeout=300):
     print("\n************************************************************")
     print("\nGenerating the recommendation \n for %s..." % (
         experiment_name))
@@ -550,7 +550,7 @@ def generate_recommendations(experiment_name):
     else:
         url = URL + "/generateRecommendations%s" % (queryString)
     print("URL = ", url)
-    response = requests.post(url, )
+    response = requests.post(url, timeout=timeout)
     print("Response status code = ", response.status_code)
     print(response.text)
     print("\n************************************************************")
