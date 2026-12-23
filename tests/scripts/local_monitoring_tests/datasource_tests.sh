@@ -244,7 +244,12 @@ validate_datasource_clusters() {
 					oc delete route kruize -n "${NAMESPACE}" 2>/dev/null || true
 				fi
 			fi
-			oc create route edge kruize --service=kruize -n "${NAMESPACE}" 2>/dev/null || true
+			if ! oc create route edge kruize --service=kruize -n "${NAMESPACE}" 2>/dev/null; then
+				if ! oc get route kruize -n "${NAMESPACE}" -o jsonpath='{.spec.tls.termination}' 2>/dev/null | grep -q edge; then
+					echo "ERROR: Failed to create or verify edge route for kruize"
+					return 1
+				fi
+			fi
 		fi
 		datasource_url=$($kubectl_cmd get route kruize -o jsonpath="${scheme}://{.spec.host}")/datasources
 	else
@@ -260,7 +265,11 @@ validate_datasource_clusters() {
 	fi
 
 	echo "Validating datasource cluster information from ${datasource_url}"
-	response=$(curl -s --max-time ${DATASOURCE_API_TIMEOUT} "${datasource_url}")
+	local curl_opts="-s --max-time ${DATASOURCE_API_TIMEOUT}"
+	if [ "${KRUIZE_SCHEME}" == "https" ]; then
+		curl_opts="${curl_opts} -k"
+	fi
+	response=$(curl ${curl_opts} "${datasource_url}")
 	if [ -z "$response" ]; then
 		echo "Failed to fetch datasource list"
 		return 1

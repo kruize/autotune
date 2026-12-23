@@ -20,6 +20,17 @@ import os
 import requests
 import subprocess
 import pytest
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# Disable SSL verification for self-signed OpenShift router certs in HTTPS test environments
+if os.environ.get('KRUIZE_SCHEME', 'http') == 'https':
+    _orig_request = requests.api.request
+    def _request_no_verify(method, url, **kwargs):
+        kwargs.setdefault('verify', False)
+        return _orig_request(method, url, **kwargs)
+    requests.api.request = _request_no_verify
 
 
 def get_kruize_url():
@@ -39,8 +50,27 @@ def form_kruize_url(cluster_type, SERVER_IP=None):
         if existing_tls.returncode == 0 and not tls_value:
             subprocess.run(['oc delete route kruize -n openshift-tuning'],
                           shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        subprocess.run(['oc create route edge kruize --service=kruize -n openshift-tuning'],
+        result = subprocess.run(['oc create route edge kruize --service=kruize -n openshift-tuning'],
                       shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode != 0:
+            verify = subprocess.run(
+                ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.tls.termination}"'],
+                shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if 'edge' not in verify.stdout.decode('utf-8'):
+                raise RuntimeError("Failed to create or verify edge route for kruize")
+
+        ip = subprocess.run(
+            ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.host}"'],
+            shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        route_host = ip.stdout.decode('utf-8').strip().strip('"')
+        if not route_host:
+            raise RuntimeError("Failed to get route host for kruize edge route")
+        subprocess.run(['oc annotate route kruize -n openshift-tuning --overwrite haproxy.router.openshift.io/timeout=300s'],
+                       shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        URL = scheme + "://" + route_host
+        print("IP = ", route_host)
+        print("\nKRUIZE AUTOTUNE URL = ", URL)
+        return
 
     if SERVER_IP is not None:
         URL = scheme + "://" + str(SERVER_IP)
@@ -75,8 +105,14 @@ def form_kruize_url(cluster_type, SERVER_IP=None):
             URL = "http://" + str(SERVER_IP) + ":" + str(AUTOTUNE_PORT)
 
     elif cluster_type == "openshift":
-        if scheme != "https":
-            subprocess.run(['oc expose svc/kruize -n openshift-tuning'], shell=True, stdout=subprocess.PIPE)
+        existing_tls = subprocess.run(
+            ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.tls.termination}"'],
+            shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        tls_value = existing_tls.stdout.decode('utf-8').strip().strip('"')
+        if existing_tls.returncode == 0 and tls_value:
+            subprocess.run(['oc delete route kruize -n openshift-tuning'],
+                          shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess.run(['oc expose svc/kruize -n openshift-tuning'], shell=True, stdout=subprocess.PIPE)
 
         ip = subprocess.run(
             ['oc get route kruize -n openshift-tuning -o jsonpath="{.spec.host}"'],

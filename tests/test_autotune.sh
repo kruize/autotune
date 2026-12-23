@@ -227,6 +227,12 @@ else
 	echo "Using default HTTP scheme for Kruize API"
 fi
 
+# Validate HTTPS is only supported on OpenShift
+if [ "${KRUIZE_SCHEME}" == "https" ] && [ "${cluster_type}" != "openshift" ]; then
+	echo "Error: HTTPS scheme (-x https) is only supported with OpenShift cluster type (-c openshift)"
+	exit -1
+fi
+
 # Set the root for result directory
 RESULTS_ROOT_DIR="${resultsdir}/kruize_test_results"
 mkdir -p ${RESULTS_ROOT_DIR}
