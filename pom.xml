@@ -27,7 +27,7 @@
         <jackson-version>2.22.3</jackson-version>
         <evalex-version>3.6.2</evalex-version>
         <mockito-version>5.23.0</mockito-version>
-        <kafka-version>4.2.0</kafka-version>
+        <kafka-version>4.2.2</kafka-version>
         <maven-surefire-plugin-version>3.5.2</maven-surefire-plugin-version>
         <argLine></argLine>
         <surefireArgLine>-Dnet.bytebuddy.experimental=true</surefireArgLine>
