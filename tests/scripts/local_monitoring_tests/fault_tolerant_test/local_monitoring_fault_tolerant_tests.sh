@@ -157,10 +157,16 @@ case ${CLUSTER_TYPE} in
 		;;
 	openshift)
 		NAMESPACE="openshift-tuning"
+		scheme="${KRUIZE_SCHEME:-http}"
 		if [ -z "${SERVER_IP_ADDR}" ]; then
-			oc expose svc/kruize -n ${NAMESPACE}
-
-			SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
+			if [ "${scheme}" == "https" ]; then
+				oc create route edge kruize --service=kruize -n ${NAMESPACE} 2>/dev/null || true
+				SERVER_IP_ADDR=$(oc get route kruize -n ${NAMESPACE} -o jsonpath='{.spec.host}')
+			else
+				oc expose svc/kruize -n ${NAMESPACE} 2>/dev/null || true
+				SERVER_IP_ADDR=($(oc status --namespace=${NAMESPACE} | grep "kruize" | grep port | cut -d " " -f1 | cut -d "/" -f3))
+			fi
+			oc annotate route kruize -n ${NAMESPACE} --overwrite haproxy.router.openshift.io/timeout=300s 2>/dev/null || true
 			port=""
 			echo "SERVER_IP_ADDR = ${SERVER_IP_ADDR}" | tee -a ${LOG}
 		fi
