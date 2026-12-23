@@ -533,16 +533,41 @@ function form_curl_cmd() {
 	case "${cluster_type}" in
 		openshift)
 			NAMESPACE="openshift-tuning"
-			oc expose svc/"${service}" -n "${NAMESPACE}"
-
-			SERVER_IP=$(oc status --namespace="${NAMESPACE}" \
-				| grep "${service}" \
-				| grep port \
-				| cut -d " " -f1 \
-				| cut -d "/" -f3)
+			local scheme="${KRUIZE_SCHEME:-http}"
+			if [ "${scheme}" == "https" ]; then
+				if oc get route "${service}" -n "${NAMESPACE}" &>/dev/null; then
+					local existing_tls
+					existing_tls=$(oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.tls.termination}' 2>/dev/null)
+					if [ -z "${existing_tls}" ]; then
+						oc delete route "${service}" -n "${NAMESPACE}" 2>/dev/null || true
+					fi
+				fi
+				if ! oc create route edge "${service}" --service="${service}" -n "${NAMESPACE}" 2>/dev/null; then
+					if ! oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.tls.termination}' 2>/dev/null | grep -q edge; then
+						echo "ERROR: Failed to create or verify edge route for ${service}"
+						exit 1
+					fi
+				fi
+				SERVER_IP=$(oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.host}')
+			else
+				if oc get route "${service}" -n "${NAMESPACE}" &>/dev/null; then
+					local existing_tls
+					existing_tls=$(oc get route "${service}" -n "${NAMESPACE}" -o jsonpath='{.spec.tls.termination}' 2>/dev/null)
+					if [ -n "${existing_tls}" ]; then
+						oc delete route "${service}" -n "${NAMESPACE}" 2>/dev/null || true
+					fi
+				fi
+				oc expose svc/"${service}" -n "${NAMESPACE}" 2>/dev/null || true
+				SERVER_IP=$(oc status --namespace="${NAMESPACE}" \
+					| grep "${service}" \
+					| grep port \
+					| cut -d " " -f1 \
+					| cut -d "/" -f3)
+			fi
+			oc annotate route "${service}" -n "${NAMESPACE}" --overwrite haproxy.router.openshift.io/timeout=300s 2>/dev/null || true
 
 			echo "IP = ${SERVER_IP}"
-			AUTOTUNE_URL="http://${SERVER_IP}"
+			AUTOTUNE_URL="${scheme}://${SERVER_IP}"
 		;;
 
 		minikube)
@@ -590,9 +615,13 @@ function form_curl_cmd() {
 		;;
 	esac
 
-	curl_cmd="curl -s -H 'Accept: application/json' ${AUTOTUNE_URL}"
+	local curl_opts="-s -H 'Accept: application/json'"
+	if [ "${KRUIZE_SCHEME}" == "https" ]; then
+		curl_opts="${curl_opts} -k"
+	fi
+	curl_cmd="curl ${curl_opts} ${AUTOTUNE_URL}"
 	if [ "${crud_operation}" == "update" ]; then
-		curl_cmd="curl -s -X PUT -H 'Accept: application/json' ${AUTOTUNE_URL}"
+		curl_cmd="curl ${curl_opts} -X PUT ${AUTOTUNE_URL}"
 	fi
 	echo "curl_cmd = ${curl_cmd}"
 }
