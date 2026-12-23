@@ -16,7 +16,9 @@
 package com.autotune.common.bulk;
 
 import com.autotune.analyzer.kruizeObject.ModelSettings;
+import com.autotune.analyzer.kruizeObject.ResourceScopeSettings;
 import com.autotune.analyzer.kruizeObject.TermSettings;
+import com.autotune.analyzer.recommendations.RecommendationConstants.RecommendationScope;
 import com.autotune.analyzer.serviceObjects.BulkInput;
 import com.autotune.analyzer.utils.AnalyzerErrorConstants;
 import com.autotune.common.data.ValidationOutputData;
@@ -110,6 +112,10 @@ public class BulkServiceValidation {
 
         // Validate term_settings if provided
         validationOutputData = buildErrorOutput(validateTermSettings(payload.getTerm_settings()), jobID);
+        if (validationOutputData != null) return validationOutputData;
+
+        // Validate resource_scope_settings if provided
+        validationOutputData = buildErrorOutput(validateResourceScopeSettings(payload.getResource_scope_settings()), jobID);
         if (validationOutputData != null) return validationOutputData;
 
         // Validate experiment_types if provided
@@ -341,6 +347,53 @@ public class BulkServiceValidation {
             );
         }
 
+        return "";
+    }
+
+    /**
+     * Validates the resource_scope_settings field if provided.
+     * Rejects an empty object, an empty list for a key, unknown scope strings, and 'idle' for memory.
+     *
+     * @param settings the resource scope settings to validate (can be null)
+     * @return an error message if validation fails; otherwise an empty string
+     */
+    public static String validateResourceScopeSettings(ResourceScopeSettings settings) {
+        if (settings == null) {
+            return "";
+        }
+        List<String> cpuScopes = settings.getCpu();
+        List<String> memoryScopes = settings.getMemory();
+        if (cpuScopes == null && memoryScopes == null) {
+            return AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.RESOURCE_SCOPE_SETTINGS_EMPTY;
+        }
+
+        if (cpuScopes != null) {
+            if (cpuScopes.isEmpty()) {
+                return String.format(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.RESOURCE_SCOPE_EMPTY_LIST,
+                        KruizeConstants.JSONKeys.CPU);
+            }
+            for (String scope : cpuScopes) {
+                if (RecommendationScope.fromString(scope) == null) {
+                    return String.format(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.INVALID_CPU_SCOPE, scope);
+                }
+            }
+        }
+
+        if (memoryScopes != null) {
+            if (memoryScopes.isEmpty()) {
+                return String.format(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.RESOURCE_SCOPE_EMPTY_LIST,
+                        KruizeConstants.JSONKeys.MEMORY);
+            }
+            for (String scope : memoryScopes) {
+                RecommendationScope parsed = RecommendationScope.fromString(scope);
+                if (parsed == null) {
+                    return String.format(AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.INVALID_MEMORY_SCOPE, scope);
+                }
+                if (parsed == RecommendationScope.IDLE) {
+                    return AnalyzerErrorConstants.APIErrors.CreateExperimentAPI.IDLE_NOT_VALID_FOR_MEMORY;
+                }
+            }
+        }
         return "";
     }
 

@@ -15,6 +15,7 @@
  *******************************************************************************/
 package com.autotune.analyzer.serviceObjects;
 
+import com.autotune.analyzer.kruizeObject.ResourceScopeSettings;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.ArrayList;
@@ -228,6 +229,9 @@ public class BulkConfig {
         @JsonProperty("models")
         private List<String> models = new ArrayList<>();
 
+        @JsonProperty("resource_scope_settings")
+        private ResourceScopeSettings resourceScopeSettings;
+
         public RecommendationSettings() {
         }
 
@@ -263,6 +267,14 @@ public class BulkConfig {
             if (null == models)
                 models = new ArrayList<>();
             this.models = models;
+        }
+
+        public ResourceScopeSettings getResourceScopeSettings() {
+            return resourceScopeSettings;
+        }
+
+        public void setResourceScopeSettings(ResourceScopeSettings resourceScopeSettings) {
+            this.resourceScopeSettings = resourceScopeSettings;
         }
     }
 }
