@@ -236,6 +236,16 @@ validate_datasource_clusters() {
 
 	if [ "$cluster_type" == "openshift" ]; then
 		local scheme="${KRUIZE_SCHEME:-http}"
+		if [ "${scheme}" == "https" ]; then
+			if oc get route kruize -n "${NAMESPACE}" &>/dev/null; then
+				local existing_tls
+				existing_tls=$(oc get route kruize -n "${NAMESPACE}" -o jsonpath='{.spec.tls.termination}' 2>/dev/null)
+				if [ -z "${existing_tls}" ]; then
+					oc delete route kruize -n "${NAMESPACE}" 2>/dev/null || true
+				fi
+			fi
+			oc create route edge kruize --service=kruize -n "${NAMESPACE}" 2>/dev/null || true
+		fi
 		datasource_url=$($kubectl_cmd get route kruize -o jsonpath="${scheme}://{.spec.host}")/datasources
 	else
 		local node_port
