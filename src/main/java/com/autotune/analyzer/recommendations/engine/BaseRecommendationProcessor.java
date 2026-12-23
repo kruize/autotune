@@ -229,6 +229,13 @@ public abstract class BaseRecommendationProcessor {
     }
 
     /**
+     * Returns true if the recommendation satisfies the effective scopes and should be kept.
+     */
+    protected boolean isRecommendationInScope(MappedRecommendationForModel rec, ResourceScopeSettings effectiveScopes) {
+        return !isOutOfScope(rec, effectiveScopes);
+    }
+
+    /**
      * Returns true if the recommendation does NOT satisfy the effective scopes and should be dropped.
      * Per-resource AND logic: every constrained resource must match. A null set means the key was absent.
      * i.e. unconstrained, and always passes. Each resource is classified only when its scope requires checking.

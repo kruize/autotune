@@ -349,8 +349,65 @@ class ResourceScopeFilterTest {
         MappedRecommendationForModel overOver = recommendation(OVER, OVER);
         assertFalse(processor.isRecommendationInScope(overOver, filter),
                 "over/over should not match idle+under scope");
-        // When every model is filtered out, the caller (processor) keeps recommendationAvailable=false,
-        // which means INFO_NOT_ENOUGH_DATA is set at the timestamp level.  This path is validated here
-        // indirectly: an empty filtered set means no model sets recommendationAvailable=true.
+    }
+
+    // ---- processor-loop simulation: mirrors the filtering loop in Container/NamespaceRecommendationProcessor ----
+
+    /**
+     * Simulates the model iteration loop in ContainerRecommendationProcessor and
+     * NamespaceRecommendationProcessor: for each model, resolve scopes then filter.
+     * When every model's recommendation is out of scope, recommendationAvailable stays
+     * false and the processor sets INFO_NOT_ENOUGH_DATA at the timestamp level.
+     */
+    @Test
+    @DisplayName("Processor-loop simulation: when every model is filtered out, recommendationAvailable stays false")
+    void processorLoopAllFilteredOutKeepsRecommendationUnavailable() {
+        RecommendationSettings settings = new RecommendationSettings();
+        settings.setResourceScopeSettings(new ResourceScopeSettings(List.of(IDLE), List.of(UNDER)));
+
+        List<RecommendationModel> models = List.of(
+                new CostBasedRecommendationModel(KruizeConstants.CostBasedRecommendationConstants.COST_RECOMMENDATION_TUNABLES),
+                new PerformanceBasedRecommendationModel(PERFORMANCE_RECOMMENDATION_TUNABLES));
+
+        // Simulate the processor's inner loop: iterate over models, resolve scopes, filter.
+        // This mirrors the pattern at ContainerRecommendationProcessor lines 228-232 and
+        // NamespaceRecommendationProcessor lines 189-194.
+        boolean recommendationAvailable = false;
+        for (RecommendationModel model : models) {
+            ResourceScopeSettings effective = processor.resolveEffectiveScopes(settings, model);
+            MappedRecommendationForModel rec = recommendation(OVER, OVER);
+            if (processor.isOutOfScope(rec, effective)) {
+                continue;
+            }
+            recommendationAvailable = true;
+        }
+
+        assertFalse(recommendationAvailable,
+                "When all models produce out-of-scope recommendations, recommendationAvailable must stay false "
+                        + "(processor would set INFO_NOT_ENOUGH_DATA)");
+    }
+
+    @Test
+    @DisplayName("Processor-loop simulation: when at least one model passes, recommendationAvailable becomes true")
+    void processorLoopSomeInScopeSetsRecommendationAvailable() {
+        RecommendationSettings settings = new RecommendationSettings();
+        settings.setResourceScopeSettings(new ResourceScopeSettings(List.of(UNDER), List.of(OVER)));
+
+        List<RecommendationModel> models = List.of(
+                new CostBasedRecommendationModel(KruizeConstants.CostBasedRecommendationConstants.COST_RECOMMENDATION_TUNABLES),
+                new PerformanceBasedRecommendationModel(PERFORMANCE_RECOMMENDATION_TUNABLES));
+
+        boolean recommendationAvailable = false;
+        for (RecommendationModel model : models) {
+            ResourceScopeSettings effective = processor.resolveEffectiveScopes(settings, model);
+            MappedRecommendationForModel rec = recommendation(UNDER, OVER);
+            if (processor.isOutOfScope(rec, effective)) {
+                continue;
+            }
+            recommendationAvailable = true;
+        }
+
+        assertTrue(recommendationAvailable,
+                "When at least one model's recommendation is in scope, recommendationAvailable must be true");
     }
 }

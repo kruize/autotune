@@ -55,6 +55,7 @@ public class RecommendationConstants {
                 VALUE_MAP.put(scope.value, scope);
                 VALUE_MAP.put(scope.name().toLowerCase(Locale.ROOT), scope);
             }
+            VALUE_MAP.put("optimized", OPTIMISED);
         }
 
         private final String value;
