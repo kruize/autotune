@@ -40,8 +40,8 @@ jobs:
         uses: docker/login-action@v4
         with:
           registry: quay.io
-          username: ${{ secrets.DOCKER_USER }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+          username: ${{ secrets.QUAY_ROBOT_NAME }}
+          password: ${{ secrets.QUAY_ROBOT_TOKEN }}
       - name: Docker Push
         run: |
           docker tag autotune_operator:pr_${{ env.PR_NUMBER }} quay.io/kruizehub/autotune-test-image:pr_${{ env.PR_NUMBER }}
@@ -63,6 +63,7 @@ jobs:
         with:
           minikube version: 'v1.38.0'
           kubernetes version: 'v1.34.4'
+          github token: ${{ secrets.GITHUB_TOKEN }}
       - name: Display cluster info
         run: |
           kubectl cluster-info
