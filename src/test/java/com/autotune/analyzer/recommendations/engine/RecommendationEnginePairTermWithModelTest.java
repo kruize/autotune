@@ -105,38 +105,65 @@ class RecommendationEnginePairTermWithModelTest {
     }
 
     @Test
-    @DisplayName("term with no paired model -> nothing is generated")
-    void unpairedTermGeneratesNothing() throws Exception {
+    @DisplayName("term with no paired model -> no model is auto-paired (model settings stay null)")
+    void unpairedTermDoesNotGenerateModel() throws Exception {
         RecommendationSettings result = pair(new ArrayList<>(List.of("short")), null);
         assertNull(result.getModelSettings());
     }
 
-    // Case-sensitivity coverage is tracked separately in
-    // https://github.com/kruize/autotune/issues/2171
 
+
+    /**
+     * Guard: pairing only applies when exactly ONE term is given.
+     * Input:  terms = [flex, short], models = none
+     * Why:    with multiple terms the user's intent is ambiguous, so we must not guess a model.
+     *         The "size() == 1" check in pairTermWithModel prevents auto-generation.
+     * Expect: ModelSettings stays null (the downstream default models apply instead).
+     */
     @Test
-    @DisplayName("flex + short with no models -> nothing is generated (size must be 1)")
+    @DisplayName("flex + short with no models -> no model is auto-paired (exactly one term required)")
     void flexWithOtherTermsDoesNotPair() throws Exception {
         RecommendationSettings result = pair(
                 new ArrayList<>(List.of("flex", "short")), null);
         assertNull(result.getModelSettings());
     }
 
+    /**
+     * Mirror of the test above for the model -> term direction.
+     * Input:  terms = none, models = [stability, cost]
+     * Why:    more than one model means the user made an explicit multi-model choice,
+     *         so "flex" must not be injected as a term.
+     * Expect: TermSettings stays null.
+     */
     @Test
-    @DisplayName("stability + cost with no terms -> nothing is generated (size must be 1)")
+    @DisplayName("stability + cost with no terms -> no term is auto-paired (exactly one model required)")
     void stabilityWithOtherModelsDoesNotPair() throws Exception {
         RecommendationSettings result = pair(
                 null, new ArrayList<>(List.of("stability", "cost")));
         assertNull(result.getTermSettings());
     }
 
+    /**
+     * Guard: only models that appear in TERM_TO_PAIRED_MODEL trigger term generation.
+     * Input:  terms = none, models = [cost]
+     * Why:    "cost" is not the paired model of any term, so the reverse lookup finds no match.
+     *         Otherwise every single-model request would get a term added.
+     * Expect: TermSettings stays null.
+     */
     @Test
-    @DisplayName("cost-only with no terms -> nothing is generated")
+    @DisplayName("cost-only with no terms -> no term is auto-paired (cost has no paired term)")
     void costOnlyDoesNotGenerateFlex() throws Exception {
         RecommendationSettings result = pair(null, new ArrayList<>(List.of("cost")));
         assertNull(result.getTermSettings());
     }
 
+    /**
+     * Guard: user input always wins when both sides are supplied.
+     * Input:  terms = [flex], models = [stability] (the exact pair, given explicitly)
+     * Why:    neither noModels nor noTerms is true, so neither branch runs. This checks the method
+     *         does not duplicate the entry (e.g. [stability, stability]) or replace the lists.
+     * Expect: terms == [flex] and models == [stability], unchanged.
+     */
     @Test
     @DisplayName("explicit flex + stability -> left unchanged")
     void explicitFlexAndStabilityUnchanged() throws Exception {
@@ -147,6 +174,15 @@ class RecommendationEnginePairTermWithModelTest {
         assertEquals(List.of("stability"), result.getModelSettings().getModels());
     }
 
+    /**
+     * Guard: an experiment with no recommendation_settings at all must be a safe no-op.
+     * Input:  KruizeObject.getRecommendation_settings() returns null (mocked directly, because the
+     *         pair(...) helper always builds non-null settings).
+     * Why:    covers the early "if (null == settings) return;" so no NPE is thrown when the
+     *         experiment was created without recommendation settings.
+     * Expect: no exception, and setRecommendation_settings(...) is never called.
+     *         The final assertNull only confirms the stub; the verify(never()) is the real check.
+     */
     @Test
     @DisplayName("null recommendation_settings -> no-op")
     void nullSettingsIsNoOp() throws Exception {
